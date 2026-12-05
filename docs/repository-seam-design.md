@@ -1,6 +1,7 @@
 # Repository seam design (Phase 3)
 
-- **Status:** Design for review. **Not implemented.**
+- **Status:** Implemented on in-memory adapters (2026-12-06). The golden oracle is unchanged. See
+  `docs/phase2-3-identity-and-repository-seam.md`. The MongoDB adapter is Phase 4.
 - **Date:** 2026-12-06
 - **Related:** ADR 0001 rev. 2 (outbox, tenant guard), ADR 0002 (identity / AsyncLocalStorage
   context).

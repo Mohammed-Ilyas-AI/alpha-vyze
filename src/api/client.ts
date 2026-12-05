@@ -1,11 +1,14 @@
 /**
  * ALPHA VYZE — Typed Client API Layer.
  *
- * Identity is held ONLY in the server-issued HttpOnly session cookie. The `actorId` arguments
- * below select which demo principal to sign in as (Phase 1 interim demo sign-in); the server
- * never trusts an actor id sent with ordinary API requests. Phase 2 replaces this with Firebase.
+ * Identity is held ONLY in the server-issued HttpOnly session cookie, created by exchanging a
+ * fresh Firebase ID token (POST /api/auth/session). The `actorId` arguments below say which
+ * signed-in persona the screen expects; the server never trusts an actor id sent with API
+ * requests. In local emulator mode, switching persona signs in as that demo account through the
+ * Firebase Auth emulator. Unsafe requests carry the session's CSRF token (double submit).
  */
 
+import { describeFirebaseError, firebaseIdTokenForPassword, type FirebaseWebConfig } from '../auth/firebaseClient';
 import type {
   ActionType,
   ActorContext,
@@ -34,27 +37,140 @@ export class ApiError extends Error {
   }
 }
 
-let sessionActorId: string | null = null;
-let sessionPromise: Promise<void> | null = null;
-let sessionPromiseActorId: string | null = null;
+export interface AuthConfig {
+  mode: 'emulator' | 'firebase';
+  firebase: FirebaseWebConfig;
+  emulatorHost: string | null;
+  demoAccounts: Array<{ actorId: string; email: string; password: string }>;
+}
 
-/** Ensures the browser holds a server-issued session for `actorId` (demo sign-in). */
-export function ensureSession(actorId: string): Promise<void> {
-  if (sessionActorId === actorId) return Promise.resolve();
+export interface SessionSummary {
+  ok: boolean;
+  sessionId: string;
+  user: { userId: string; email: string; displayName: string };
+  actor: ActorContext;
+  activeMembershipId: string;
+  memberships: Array<{ membershipId: string; tenantId: string; bankName: string; role: ActorContext['role']; active: boolean }>;
+  expiresAt: string;
+}
+
+const CSRF_COOKIE = 'vyze_csrf';
+const CSRF_HEADER = 'x-vyze-csrf';
+const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function readCookie(name: string): string | null {
+  for (const part of document.cookie.split(';')) {
+    const [k, ...rest] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(rest.join('='));
+  }
+  return null;
+}
+
+/** fetch with same-origin credentials and, on unsafe methods, the CSRF header. */
+async function authedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (UNSAFE.has(method)) {
+    const csrf = readCookie(CSRF_COOKIE);
+    if (csrf) headers.set(CSRF_HEADER, csrf);
+  }
+  return fetch(url, { ...init, headers, credentials: 'same-origin' });
+}
+
+async function readJson<T>(res: Response): Promise<T> {
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string; message?: string };
+  if (!res.ok) {
+    throw new ApiError(res.status, data.error || 'REQUEST_FAILED', data.message || `Request failed with status ${res.status}`);
+  }
+  return data;
+}
+
+let authConfigPromise: Promise<AuthConfig> | null = null;
+/** Public Firebase config; also sets the pre-session CSRF cookie. */
+export function getAuthConfig(): Promise<AuthConfig> {
+  if (!authConfigPromise) {
+    authConfigPromise = authedFetch('/api/auth/config')
+      .then((res) => readJson<AuthConfig>(res))
+      .catch((err) => {
+        authConfigPromise = null;
+        throw err;
+      });
+  }
+  return authConfigPromise;
+}
+
+let sessionActorId: string | null = null;
+let sessionPromise: Promise<string> | null = null;
+let sessionPromiseActorId: string | null = null;
+/** After an explicit sign-out the emulator persona is not signed in again automatically. */
+let autoSignIn = true;
+const signInRequiredListeners = new Set<() => void>();
+
+export function onSignInRequired(listener: () => void): () => void {
+  signInRequiredListeners.add(listener);
+  return () => signInRequiredListeners.delete(listener);
+}
+
+function signInRequired(): never {
+  for (const l of signInRequiredListeners) l();
+  throw new ApiError(401, 'SIGN_IN_REQUIRED', 'Sign in to continue.');
+}
+
+async function exchangeIdToken(idToken: string): Promise<SessionSummary> {
+  await getAuthConfig(); // ensures the pre-session CSRF cookie exists
+  const res = await authedFetch('/api/auth/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken }),
+  });
+  const summary = await readJson<SessionSummary>(res);
+  sessionActorId = summary.actor.actorId;
+  autoSignIn = true;
+  return summary;
+}
+
+/** Email/password sign-in (Firebase), then the one-time server session exchange. */
+export async function signInWithPassword(email: string, password: string): Promise<SessionSummary> {
+  const config = await getAuthConfig();
+  let idToken: string;
+  try {
+    idToken = await firebaseIdTokenForPassword(config.firebase, config.emulatorHost, email, password);
+  } catch (err) {
+    throw new ApiError(401, 'SIGN_IN_FAILED', describeFirebaseError(err));
+  }
+  return exchangeIdToken(idToken);
+}
+
+async function currentSession(): Promise<SessionSummary | null> {
+  const res = await authedFetch('/api/auth/session');
+  if (res.status === 401) return null;
+  return readJson<SessionSummary>(res);
+}
+
+/**
+ * Ensures the browser holds a server session for `actorId` ('' = whoever is signed in).
+ * Resolves to the signed-in actor id.
+ */
+export function ensureSession(actorId: string): Promise<string> {
+  if (sessionActorId && (actorId === '' || sessionActorId === actorId)) return Promise.resolve(sessionActorId);
   if (sessionPromise && sessionPromiseActorId === actorId) return sessionPromise;
   sessionPromiseActorId = actorId;
   sessionPromise = (async () => {
-    const res = await fetch('/api/auth/demo-session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ actorId }),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-    if (!res.ok) {
-      throw new ApiError(res.status, data.error || 'SIGN_IN_FAILED', data.message || 'Sign-in failed.');
+    const existing = await currentSession();
+    if (existing && (actorId === '' || existing.actor.actorId === actorId)) {
+      sessionActorId = existing.actor.actorId;
+      return sessionActorId;
     }
-    sessionActorId = actorId;
+    const config = await getAuthConfig();
+    if (config.mode === 'emulator' && (autoSignIn || actorId !== '')) {
+      const persona = config.demoAccounts.find((a) => a.actorId === (actorId || config.demoAccounts[0]?.actorId));
+      if (persona) {
+        if (existing) await signOut({ keepAutoSignIn: true });
+        const summary = await signInWithPassword(persona.email, persona.password);
+        return summary.actor.actorId;
+      }
+    }
+    return signInRequired();
   })().finally(() => {
     if (sessionPromiseActorId === actorId) {
       sessionPromise = null;
@@ -64,9 +180,34 @@ export function ensureSession(actorId: string): Promise<void> {
   return sessionPromise;
 }
 
-/** Forgets the cached sign-in so the next call re-establishes the server session. */
+/** Forgets the cached sign-in so the next call re-checks the server session. */
 export function invalidateSession(): void {
   sessionActorId = null;
+}
+
+/** Ends the server session (and its live streams). */
+export async function signOut(opts: { keepAutoSignIn?: boolean } = {}): Promise<void> {
+  await getAuthConfig();
+  await authedFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+  sessionActorId = null;
+  if (!opts.keepAutoSignIn) autoSignIn = false;
+}
+
+export async function getSessionSummary(): Promise<SessionSummary> {
+  await ensureSession('');
+  return readJson<SessionSummary>(await authedFetch('/api/auth/session'));
+}
+
+/** Requests a switch to another of the user's own memberships (validated by the server). */
+export async function selectMembership(membershipId: string): Promise<SessionSummary> {
+  const res = await authedFetch('/api/auth/active-membership', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ membershipId }),
+  });
+  const summary = await readJson<SessionSummary>(res);
+  sessionActorId = summary.actor.actorId;
+  return summary;
 }
 
 async function requestJson<T>(
@@ -81,24 +222,13 @@ async function requestJson<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(url, { ...options, headers, credentials: 'same-origin' });
-  const data = (await res.json().catch(() => ({}))) as {
-    error?: string;
-    message?: string;
-  };
+  const res = await authedFetch(url, { ...options, headers });
   if (res.status === 401 && retryOnUnauthenticated && !(options.body instanceof FormData)) {
-    // Session expired or server restarted (dev secret rotates): sign in again once.
+    // Session expired, revoked or the server restarted: re-check the session once.
     sessionActorId = null;
     return requestJson<T>(url, actorId, options, false);
   }
-  if (!res.ok) {
-    throw new ApiError(
-      res.status,
-      data.error || 'REQUEST_FAILED',
-      data.message || `Request failed with status ${res.status}`
-    );
-  }
-  return data as T;
+  return readJson<T>(res);
 }
 
 export const vyzeApi = {
@@ -294,6 +424,12 @@ export const vyzeApi = {
 
   ensureSession,
   invalidateSession,
+  getAuthConfig,
+  getSessionSummary,
+  selectMembership,
+  signInWithPassword,
+  signOut,
+  onSignInRequired,
 
   createVoiceSession(language: 'en' | 'ta', actorId: string, caseId?: string) {
     return requestJson<{

@@ -27,7 +27,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { vyzeApi } from './api/client';
+import { ApiError, vyzeApi, type SessionSummary } from './api/client';
+import { SignInPanel } from './components/SignInPanel';
 import { AdminSurface } from './components/AdminSurface';
 import { InvestigateSurface } from './components/InvestigateSurface';
 import { ObserveSurface } from './components/ObserveSurface';
@@ -114,7 +115,11 @@ function getRoleAvatarBadge(role?: ActorRole): string {
 }
 
 export default function App() {
-  const [actorId, setActorId] = useState<string>('actor-asha');
+  // Signed-in persona (userId). Empty until the server session is known; identity itself lives
+  // only in the HttpOnly session cookie.
+  const [actorId, setActorId] = useState<string>('');
+  const [authState, setAuthState] = useState<'checking' | 'signed-in' | 'signed-out'>('checking');
+  const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
   const [bankScope, setBankScope] = useState<BankScope>('ALL_AUTHORIZED');
   const [actors, setActors] = useState<ActorContext[]>([]);
   const [scenarios, setScenarios] = useState<ScenarioDescriptor[]>([]);
@@ -183,7 +188,38 @@ export default function App() {
     []
   );
 
+  // Session bootstrap: resume the server session, or (local emulator only) sign in the default
+  // demo persona; otherwise show the sign-in panel.
   useEffect(() => {
+    const off = vyzeApi.onSignInRequired(() => {
+      setAuthState('signed-out');
+      setLoading(false);
+    });
+    void vyzeApi
+      .ensureSession('')
+      .then((id) => {
+        setActorId(id);
+        setAuthState('signed-in');
+      })
+      .catch((err) => {
+        if (!(err instanceof ApiError && err.code === 'SIGN_IN_REQUIRED')) {
+          setErrorBanner(err instanceof Error ? err.message : 'Unable to reach VYZE Command server.');
+        }
+        setLoading(false);
+      });
+    return off;
+  }, []);
+
+  useEffect(() => {
+    if (!actorId) return;
+    void vyzeApi
+      .getSessionSummary()
+      .then(setSessionSummary)
+      .catch(() => setSessionSummary(null));
+  }, [actorId]);
+
+  useEffect(() => {
+    if (!actorId) return;
     void vyzeApi
       .getActorsAndScenarios(actorId)
       .then((res) => {
@@ -214,6 +250,7 @@ export default function App() {
 
   // Load backend-scoped snapshot when actorId or bankScope changes
   useEffect(() => {
+    if (!actorId) return;
     void loadSnapshot(actorId, bankScope);
   }, [actorId, bankScope, loadSnapshot]);
 
@@ -225,6 +262,7 @@ export default function App() {
 
   useEffect(() => {
     // The stream authenticates via the server-issued session cookie (no actor id in the URL).
+    if (!actorId) return;
     let cancelled = false;
     let es: EventSource | null = null;
     let retryTimer: number | null = null;
@@ -296,6 +334,42 @@ export default function App() {
     setSnapshot(null);
     setLoading(true);
     setActorId(nextActorId);
+  };
+
+  // A user with several memberships asks the server to switch; the server validates ownership.
+  const handleSelectMembership = async (membershipId: string) => {
+    closeHeaderMenus();
+    try {
+      const summary = await vyzeApi.selectMembership(membershipId);
+      setSessionSummary(summary);
+      setSelectedCaseId(null);
+      setExternalFocusCaseId(null);
+      setFundGraph(null);
+      setBankScope('ALL_AUTHORIZED');
+      setSnapshot(null);
+      setLoading(true);
+      await loadSnapshot(summary.actor.actorId, 'ALL_AUTHORIZED');
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Unable to switch membership.');
+    }
+  };
+
+  const handleSignOut = async () => {
+    closeHeaderMenus();
+    await vyzeApi.signOut();
+    setSnapshot(null);
+    setSessionSummary(null);
+    setActorId('');
+    setAuthState('signed-out');
+    setLoading(false);
+  };
+
+  const handleSignedIn = (summary: SessionSummary) => {
+    setErrorBanner(null);
+    setSessionSummary(summary);
+    setAuthState('signed-in');
+    setLoading(true);
+    setActorId(summary.actor.actorId);
   };
 
   const handleSelectBankScope = (nextScope: BankScope) => {
@@ -942,7 +1016,7 @@ export default function App() {
                 <ChevronDown className="w-3.5 h-3.5 text-[#64748B] hidden sm:block" aria-hidden="true" />
               </button>
 
-              {profileMenuOpen && actors.length > 0 && (
+              {profileMenuOpen && authState === 'signed-in' && (
                 <div className="absolute right-0 mt-1.5 w-64 bg-white border border-[#E2EAF4] rounded-xl shadow-lg py-1.5 z-50">
                   <div className="px-3 py-1 text-[10px] font-semibold tracking-wider text-[#94A3B8]">
                     OPERATOR ROLE &amp; WORKSPACE
@@ -969,6 +1043,43 @@ export default function App() {
                       )}
                     </button>
                   ))}
+                  {sessionSummary && sessionSummary.memberships.length > 1 && (
+                    <div className="mt-1.5 pt-1.5 border-t border-[#EDF2F9]">
+                      <div className="px-3 py-1 text-[10px] font-semibold tracking-wider text-[#94A3B8]">
+                        YOUR MEMBERSHIPS
+                      </div>
+                      {sessionSummary.memberships.map((m) => (
+                        <button
+                          key={m.membershipId}
+                          type="button"
+                          data-testid={`membership-${m.membershipId}`}
+                          onClick={() => void handleSelectMembership(m.membershipId)}
+                          className={`w-full text-left px-3 py-2 text-xs hover:bg-[#F4F7FC] flex items-center justify-between gap-2 ${
+                            m.active ? 'bg-[#EFF5FF] text-[#1769E0] font-semibold' : 'text-[#102B50]'
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate">{getRoleProfileLabel(m.role)}</span>
+                            <span className="block text-[11px] text-[#64748B] font-normal">{m.bankName}</span>
+                          </span>
+                          {m.active && <span className="font-mono text-[10px] text-[#1769E0]">ON</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="mt-1.5 pt-1.5 border-t border-[#EDF2F9]">
+                    {sessionSummary && (
+                      <div className="px-3 py-1 text-[11px] text-[#64748B] truncate">{sessionSummary.user.email}</div>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="sign-out"
+                      onClick={() => void handleSignOut()}
+                      className="w-full text-left px-3 py-2 text-xs text-[#102B50] hover:bg-[#F4F7FC]"
+                    >
+                      Sign out
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1022,7 +1133,9 @@ export default function App() {
           )}
 
           <div className="flex-1">
-            {loading || !snapshot ? (
+            {authState === 'signed-out' ? (
+              <SignInPanel onSignedIn={handleSignedIn} />
+            ) : loading || !snapshot ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
                   {[0, 1, 2, 3, 4].map((n) => (

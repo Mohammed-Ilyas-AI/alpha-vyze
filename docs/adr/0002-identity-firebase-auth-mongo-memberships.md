@@ -1,6 +1,8 @@
 # ADR 0002 — Identity: Firebase Authentication + MongoDB-authorized memberships
 
-- **Status:** Proposed — for review before Phase 2 implementation
+- **Status:** Accepted — implemented in Phase 2 (2026-12-06) with an in-memory identity store and
+  the Firebase Auth emulator. See `docs/phase2-3-identity-and-repository-seam.md`. Open: the real
+  Firebase project (§5), user provisioning, and oversight read auditing (§6 item 4).
 - **Date:** 2026-12-06
 - **Depends on:** ADR 0001 (MongoDB Atlas). **Blocks:** the Mongo persistence cut-over (ADR 0001 §7).
 - **Replaces:** the Phase 1 interim demo sign-in (`server/auth/demoSession.ts`).
