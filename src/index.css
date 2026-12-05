@@ -1,0 +1,121 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Instrument Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Instrument Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-vyze-bg: #ffffff;
+  --color-vyze-canvas: #f4f7fc;
+  --color-vyze-surface: #ffffff;
+  --color-vyze-subtle: #f8fbff;
+  --color-vyze-border: #e2eaf4;
+  --color-vyze-ink: #102b50;
+  --color-vyze-muted: #64748b;
+  --color-vyze-blue: #1769e0;
+  --color-vyze-blue-hover: #1358bf;
+  --color-vyze-red: #e53945;
+  --color-vyze-green: #10a66a;
+  --color-vyze-amber: #e5a12b;
+  --color-vyze-cyan: #11a6c7;
+  --color-vyze-violet: #8064d8;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #f4f7fc;
+    color: #102b50;
+    font-family: var(--font-sans);
+    font-weight: 400;
+    min-height: 100%;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    letter-spacing: -0.015em;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Clean enterprise white-and-blue banking canvas */
+.vyze-light-canvas {
+  background-color: #f4f7fc;
+  background-image:
+    radial-gradient(ellipse 60% 32% at 16% 0%, rgba(23, 105, 224, 0.06), transparent 68%),
+    radial-gradient(ellipse 48% 28% at 86% 0%, rgba(17, 166, 199, 0.05), transparent 64%);
+}
+
+/* Elevated banking card with crisp light-blue border */
+.vyze-card {
+  background-color: #ffffff;
+  border: 1px solid #e2eaf4;
+  border-radius: 0.875rem;
+  box-shadow:
+    0 1px 2px rgba(16, 43, 80, 0.04),
+    0 6px 20px -14px rgba(16, 43, 80, 0.12);
+}
+
+/* Compact persistent bottom voice dock */
+.vyze-voice-capsule {
+  background-color: rgba(255, 255, 255, 0.97);
+  border: 1px solid #d5e2f2;
+  border-radius: 1rem;
+  box-shadow:
+    0 10px 30px -14px rgba(16, 43, 80, 0.18),
+    0 2px 6px rgba(16, 43, 80, 0.05);
+}
+
+/* Subtle light blueprint grid for the standalone A05 Fund Map */
+.vyze-map-grid {
+  background-color: #f8fbff;
+  background-image: radial-gradient(circle, rgba(23, 105, 224, 0.13) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Refined light scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #f4f7fc;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(23, 105, 224, 0.45);
+}
+
+@keyframes vyzeFlowDash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.vyze-flow-pulse {
+  stroke-dasharray: 7 7;
+  animation: vyzeFlowDash 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

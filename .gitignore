@@ -1,0 +1,26 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# --- Secrets & credentials (never commit) ---
+.env.local
+*.pem
+*.key
+*.p12
+service-account*.json
+*-service-account*.json
+*credentials*.json
+firebase-adminsdk*.json
+.firebaserc.local
+
+# --- Local runtime data / tool caches ---
+.data/
+.firebase/
+firebase-debug.log*
+ui-debug.log*
+.impeccable/

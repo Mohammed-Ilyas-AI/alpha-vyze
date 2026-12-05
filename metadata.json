@@ -1,0 +1,6 @@
+{
+  "name": "ALPHA VYZE — VYZE Command",
+  "description": "Evidence-first, voice-driven financial fraud detection, multi-agent investigation, and governed response operations console.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
