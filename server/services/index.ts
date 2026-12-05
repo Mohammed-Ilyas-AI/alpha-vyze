@@ -5,8 +5,8 @@
  */
 import { MockBankConnector } from '../connectors/mockBankConnector.ts';
 import { withSystemContext } from '../context/requestContext.ts';
-import { createMemoryDatabase, type MemoryDatabase } from '../persistence/memory/memoryRepositories.ts';
-import { MemoryUnitOfWork } from '../persistence/memory/unitOfWork.ts';
+import type { Database } from '../persistence/database.ts';
+import { createMemoryDatabase } from '../persistence/memory/memoryRepositories.ts';
 import { readableTenantsForContext, DEMO_TENANTS } from '../persistence/tenantGuard.ts';
 import { RealtimeHub } from '../realtime/realtimeHub.ts';
 import { MemoryObjectStorage, type ObjectStorage } from '../storage/objectStorage.ts';
@@ -28,7 +28,7 @@ import { Telemetry, type ServiceDeps } from './support.ts';
 
 export interface VyzeServices {
   deps: ServiceDeps;
-  db: MemoryDatabase;
+  db: Database;
   connector: MockBankConnector;
   access: AccessService;
   scenarios: ScenarioService;
@@ -41,9 +41,10 @@ export interface VyzeServices {
   briefs: BriefService;
   stress: StressService;
   readModel: ReadModelService;
-  /** Resolves once the initial P0 fixture is loaded. */
+  /** Resolves once the database is bootstrapped (fresh: policies + P0; restart: as persisted). */
   ready: Promise<void>;
-  shutdown(): void;
+  /** Stops workers (stress, dispatcher sweep). Does not close the database. */
+  shutdown(): Promise<void>;
 }
 
 export interface CreateServicesOptions {
@@ -54,11 +55,13 @@ export interface CreateServicesOptions {
   /** Actor credited with the bootstrap scenario load (narrative attribution only). */
   bootstrapActor?: ActorContext;
   initialScenarioId?: string;
+  /** Existing database (restart / multi-instance tests). Default: a fresh in-memory database. */
+  database?: Database;
 }
 
 export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
-  const db = createMemoryDatabase();
-  const uow = new MemoryUnitOfWork(db.knownTenants);
+  const db = opts.database ?? createMemoryDatabase();
+  const uow = db.uow;
   const connector = opts.connector ?? new MockBankConnector();
   const deps: ServiceDeps = {
     repos: db.repos,
@@ -84,13 +87,19 @@ export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
   const stress = new StressService(deps, access);
   scenarios.stopStressWorker = () => stress.stop();
 
+  // Fresh database: seed policies and load the initial scenario. Restart (persisted workspace):
+  // keep everything as stored and let the dispatcher sweep resume pending outbox work.
   const ready = withSystemContext('bootstrap', async () => {
-    await uow.run(async () => {
-      for (const tenantId of DEMO_TENANTS) {
-        await db.repos.policies.save({ ...DEFAULT_VELORA_POLICY, tenantId });
-      }
-    });
-    await scenarios.loadAsSystem(opts.initialScenarioId ?? 'velora-p0-flagship', opts.bootstrapActor ?? SYSTEM_ACTOR);
+    const ws = await db.repos.workspace.get();
+    if (ws.scenarioRunCounter === 0) {
+      await uow.run(async () => {
+        for (const tenantId of DEMO_TENANTS) {
+          await db.repos.policies.save({ ...DEFAULT_VELORA_POLICY, tenantId });
+        }
+      });
+      await scenarios.loadAsSystem(opts.initialScenarioId ?? 'velora-p0-flagship', opts.bootstrapActor ?? SYSTEM_ACTOR);
+    }
+    if (opts.dispatcher?.autoDispatch !== false) dispatcher.start();
   });
 
   return {
@@ -109,9 +118,9 @@ export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
     stress,
     readModel,
     ready,
-    shutdown() {
+    async shutdown() {
       stress.stop();
-      dispatcher.stop();
+      await dispatcher.stop();
     },
   };
 }

@@ -107,10 +107,14 @@ async function startServer() {
     void seedEmulatorWithRetry(verifier, identity.emulatorHost);
   }
 
+  // Graceful stop: the outbox sweep stops taking new work and in-flight bank calls get a few
+  // seconds to settle. Anything left LEASED is reconciled by lookup on the next start.
+  let stopping = false;
   const shutdown = () => {
-    services.shutdown();
+    if (stopping) return;
+    stopping = true;
     httpServer.close();
-    process.exit(0);
+    void services.shutdown().finally(() => process.exit(0));
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

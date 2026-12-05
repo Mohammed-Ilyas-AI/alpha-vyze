@@ -163,7 +163,7 @@ export async function createTestStack(
     req,
     json,
     async close() {
-      services.shutdown();
+      await services.shutdown();
       server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },

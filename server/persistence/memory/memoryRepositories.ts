@@ -35,7 +35,8 @@ import type {
 } from '../../repositories/types.ts';
 import { assertSystemContext, DEMO_TENANTS, readableTenantsForContext } from '../tenantGuard.ts';
 import { MemoryCollection, TenantWriteForbiddenError } from './memoryCollection.ts';
-import { activeTransaction, NoActiveTransactionError } from './unitOfWork.ts';
+import type { Database } from '../database.ts';
+import { activeTransaction, MemoryUnitOfWork, NoActiveTransactionError } from './unitOfWork.ts';
 
 export const AUDIT_GENESIS_HASH = 'VYZE-GENESIS-20261122';
 
@@ -111,12 +112,7 @@ interface Singleton<T> {
   value: T;
 }
 
-export interface MemoryDatabase {
-  repos: Repositories;
-  knownTenants(): TenantId[];
-  /** Synchronous scenario lookup used by the read-scope resolver. */
-  activeScenarioId(): string;
-}
+export type MemoryDatabase = Database & { kind: 'memory' };
 
 export function createMemoryDatabase(): MemoryDatabase {
   const platform = <T>(d: Singleton<T>) => (void d, null);
@@ -240,7 +236,6 @@ export function createMemoryDatabase(): MemoryDatabase {
     });
     return entry;
   }
-  (audit as AuditRepository & { appendSync: typeof appendAuditSync }).appendSync = appendAuditSync;
 
   // --- policies: one per tenant ---
   const policyColl = new MemoryCollection<TenantRiskPolicy>('policies', (d) => d.tenantId, (d) => d.tenantId);
@@ -291,16 +286,13 @@ export function createMemoryDatabase(): MemoryDatabase {
     sequences,
   };
 
+  const knownTenants = () => [...DEMO_TENANTS];
   return {
+    kind: 'memory',
     repos,
-    knownTenants: () => [...DEMO_TENANTS],
+    uow: new MemoryUnitOfWork(knownTenants),
+    knownTenants,
     activeScenarioId,
+    async close() {},
   };
-}
-
-/** Synchronous audit append for deferred (rollback-surviving) denial records. */
-export function appendAuditDeferred(repos: Repositories, draft: AuditDraft): AuditLogEntry {
-  const fn = (repos.audit as AuditRepository & { appendSync?: (d: AuditDraft) => AuditLogEntry }).appendSync;
-  if (!fn) throw new Error('Audit repository does not support deferred appends.');
-  return fn(draft);
 }

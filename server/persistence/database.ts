@@ -1,0 +1,17 @@
+/**
+ * A persistence adapter: repositories + unit of work + read-scope inputs.
+ * PERSISTENCE=memory (default, unit tests) or mongo (Phase 4 foundation; not the default).
+ */
+import type { TenantId } from '../../src/domain/types.ts';
+import type { Repositories } from '../repositories/types.ts';
+import type { UnitOfWork } from './transaction.ts';
+
+export interface Database {
+  readonly kind: 'memory' | 'mongo';
+  repos: Repositories;
+  uow: UnitOfWork;
+  knownTenants(): TenantId[];
+  /** Scenario that determines federation read scope (synchronous; cached by the Mongo adapter). */
+  activeScenarioId(): string;
+  close(): Promise<void>;
+}

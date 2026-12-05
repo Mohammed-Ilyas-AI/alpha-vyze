@@ -11,6 +11,17 @@
  *                               after maxAttempts the request goes to MANUAL_REVIEW
  * The bank never sees a key twice with different effects (connector idempotency), and our side
  * never records two receipts for one key (receipt lookup by key inside T2).
+ *
+ * Recovery (Phase 3.1):
+ *   - start() runs a background sweep every `sweepIntervalMs`, so due records are processed even
+ *     when no new approval kicks the dispatcher (restart, retries after back-off, other workers).
+ *   - A LEASED record whose lease expired belongs to a dispatcher that crashed or hung mid-call.
+ *     It is treated as AMBIGUOUS: the bank is asked about the same key first, and the instruction
+ *     is re-sent with the same key only if the bank has no record of it.
+ *   - Attempts are bounded: once `maxAttempts` claims are used, the dispatcher never re-sends;
+ *     an outcome still unknown after a final lookup goes to MANUAL_REVIEW.
+ *   - stop() ends the sweep and retry timers and waits (bounded) for in-flight calls; a new
+ *     dispatcher on the same database resumes from the persisted outbox.
  */
 import { assertActionTransition, assertPaymentTransition } from '../../src/domain/stateMachines.ts';
 import type { ExecutionReceipt, FinancialActionProposal } from '../../src/domain/types.ts';
@@ -27,6 +38,8 @@ export interface DispatcherOptions {
   backoffMs?: (attempt: number) => number;
   /** Disable the automatic drain after approval (tests drive dispatch explicitly). */
   autoDispatch?: boolean;
+  /** Background sweep period; 0 disables it. Default 2000 ms (only when autoDispatch is on). */
+  sweepIntervalMs?: number;
 }
 
 interface Claim {
@@ -42,6 +55,9 @@ export class OutboxDispatcher {
   private inFlight = new Map<string, Promise<void>>();
   private drainScheduled = false;
   private retryTimers = new Set<ReturnType<typeof setTimeout>>();
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
+  private stopped = false;
+  private readonly sweepIntervalMs: number;
   private readonly maxAttempts: number;
   private readonly leaseMs: number;
   private readonly backoffMs: (attempt: number) => number;
@@ -57,11 +73,26 @@ export class OutboxDispatcher {
     this.leaseMs = opts.leaseMs ?? 30_000;
     this.backoffMs = opts.backoffMs ?? ((attempt) => Math.min(30_000, 500 * 2 ** (attempt - 1)));
     this.autoDispatch = opts.autoDispatch ?? true;
+    this.sweepIntervalMs = opts.sweepIntervalMs ?? 2000;
+  }
+
+  /** Starts the background sweep (idempotent). */
+  start(): void {
+    this.stopped = false;
+    if (this.sweepTimer || this.sweepIntervalMs <= 0) return;
+    this.sweepTimer = setInterval(() => {
+      void this.drain().catch((err) => console.error('[outbox] sweep failed:', err));
+    }, this.sweepIntervalMs);
+    this.sweepTimer.unref?.();
+  }
+
+  get running(): boolean {
+    return this.sweepTimer !== null && !this.stopped;
   }
 
   /** Schedules a drain of all due outbox records (after a T1 commit). */
   kick(): void {
-    if (!this.autoDispatch || this.drainScheduled) return;
+    if (!this.autoDispatch || this.drainScheduled || this.stopped) return;
     this.drainScheduled = true;
     setImmediate(() => {
       this.drainScheduled = false;
@@ -73,6 +104,7 @@ export class OutboxDispatcher {
   async drain(): Promise<number> {
     let processed = 0;
     for (;;) {
+      if (this.stopped) return processed;
       const next = await withSystemContext('outbox-dispatcher', () =>
         this.deps.repos.outbox.nextDue(nowIso())
       );
@@ -92,9 +124,28 @@ export class OutboxDispatcher {
     return p;
   }
 
-  stop(): void {
+  /**
+   * Stops the sweep and retry timers and waits up to `waitMs` for in-flight dispatches. A call
+   * that does not finish in time keeps its lease; once the lease expires another dispatcher
+   * reconciles it by key (never a blind re-send).
+   */
+  async stop(waitMs = 5000): Promise<void> {
+    this.stopped = true;
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    this.sweepTimer = null;
     for (const t of this.retryTimers) clearTimeout(t);
     this.retryTimers.clear();
+    const pending = [...this.inFlight.values()];
+    if (pending.length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.allSettled(pending),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, waitMs);
+        timer.unref?.();
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
   }
 
   private async claim(key: string): Promise<Claim | null> {
@@ -119,7 +170,20 @@ export class OutboxDispatcher {
       await repos.outbox.save(leased);
 
       let current = proposal;
-      const reconcile = proposal.status === 'EXECUTION_UNKNOWN';
+      // An expired lease (or a request left DISPATCHING) means a previous dispatcher may have
+      // reached the bank: reconcile by key before any re-send.
+      const leaseExpired = record.status === 'LEASED';
+      const reconcile = proposal.status === 'EXECUTION_UNKNOWN' || leaseExpired || request.status === 'DISPATCHING';
+      if (leaseExpired) {
+        await audit(this.deps, {
+          actor: request.requestedBy,
+          eventType: 'ACTION_DISPATCH_LEASE_EXPIRED',
+          entityType: 'ACTION',
+          entityId: proposal.id,
+          summary: `Dispatch lease held by ${record.leaseOwner ?? 'unknown worker'} expired for key ${request.key}; reconciling with the bank by the same key before any re-send.`,
+          tenantId: request.tenantId,
+        });
+      }
       if (!reconcile && proposal.status !== 'REQUESTED') {
         assertActionTransition(proposal.status, 'REQUESTED');
         current = { ...proposal, status: 'REQUESTED', updatedAt: now };
@@ -150,7 +214,13 @@ export class OutboxDispatcher {
     let unknownReason = '';
     try {
       if (claim.reconcile) outcome = await this.deps.connector.lookup(key);
-      outcome ??= await this.deps.connector.submit(instruction, ledger);
+      if (!outcome) {
+        if (claim.record.attempts > this.maxAttempts) {
+          unknownReason = `attempts exhausted (${claim.record.attempts - 1}/${this.maxAttempts}); bank has no record of the key`;
+        } else {
+          outcome = await this.deps.connector.submit(instruction, ledger);
+        }
+      }
     } catch (err) {
       unknownReason = err instanceof BankTimeoutError ? err.message : `Connector error: ${String(err)}`;
     }
@@ -359,7 +429,7 @@ export class OutboxDispatcher {
       }
       emit(this.deps, 'action:updated', current, current.tenantId);
     });
-    if (retryIn !== null && this.autoDispatch) {
+    if (retryIn !== null && this.autoDispatch && !this.stopped) {
       const t = setTimeout(() => {
         this.retryTimers.delete(t);
         this.kick();

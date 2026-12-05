@@ -241,7 +241,7 @@ export class AlphaVyzeStore {
   getSnapshot(actor: ActorContext, requestedBankScope: BankScope = 'ALL_AUTHORIZED'): Promise<WorkspaceSnapshot> {
     return this.as(actor, (s) => s.readModel.getSnapshot(requestedBankScope));
   }
-  shutdown(): void {
-    this.services.shutdown();
+  shutdown(): Promise<void> {
+    return this.services.shutdown();
   }
 }

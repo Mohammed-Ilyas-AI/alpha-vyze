@@ -93,3 +93,163 @@ test('Emulator lockdown (integration): requests naming a non-loopback Host are r
     await stack.close();
   }
 });
+
+// ------------------------------------------------------------------ outbox recovery
+
+import { MockBankConnector, type BankInstruction, type BankLedgerView, type BankOutcome } from '../server/connectors/mockBankConnector.ts';
+import { runWithContext, withSystemContext } from '../server/context/requestContext.ts';
+import { createMemoryDatabase } from '../server/persistence/memory/memoryRepositories.ts';
+import type { Database } from '../server/persistence/database.ts';
+import { createServices, type CreateServicesOptions, type VyzeServices } from '../server/services/index.ts';
+import { SYSTEM_ACTOR } from '../server/context/requestContext.ts';
+import { DEMO_ACTORS, fixtureContextFor } from '../server/store.ts';
+import type { ActorContext } from '../src/domain/types.ts';
+
+/** A bank whose next call hangs forever, either after applying the instruction or before. */
+class CrashingBank extends MockBankConnector {
+  hang: 'AFTER_APPLY' | 'BEFORE_APPLY' | null = null;
+  override async submit(instruction: BankInstruction, ledger: BankLedgerView): Promise<BankOutcome> {
+    const mode = this.hang;
+    this.hang = null;
+    if (mode === 'BEFORE_APPLY') {
+      this.submissions.push(instruction.key);
+      return new Promise<BankOutcome>(() => undefined);
+    }
+    const out = await super.submit(instruction, ledger);
+    if (mode === 'AFTER_APPLY') return new Promise<BankOutcome>(() => undefined);
+    return out;
+  }
+}
+
+const ashaA = DEMO_ACTORS['actor-asha'];
+const vikramA = DEMO_ACTORS['actor-vikram'];
+const as = <T,>(actor: ActorContext, fn: () => Promise<T>) => runWithContext(fixtureContextFor(actor), fn);
+
+async function boot(database: Database, connector: MockBankConnector, dispatcher: CreateServicesOptions['dispatcher']) {
+  const s = createServices({ bootstrapActor: SYSTEM_ACTOR, database, connector, dispatcher });
+  await s.ready;
+  return s;
+}
+
+async function approveHold(s: VyzeServices) {
+  const caseId = (await as(ashaA, () => s.readModel.getSnapshot())).cases[0].id;
+  const p = await as(ashaA, () => s.actions.propose({ caseId, actionType: 'HOLD_PAYMENT', rationale: 'Outbox recovery probe.' }));
+  return as(vikramA, () => s.actions.approve(p.id, p.revision));
+}
+
+const requestOf = (s: VyzeServices, key: string) =>
+  withSystemContext('test', () => s.deps.repos.executionRequests.get(key));
+
+async function waitFor(cond: () => boolean | Promise<boolean>, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!(await cond())) {
+    if (Date.now() > end) throw new Error('timeout');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+test('Outbox recovery: a dispatcher crash after the bank applied is reconciled by lookup on restart, never re-sent', async () => {
+  const db = createMemoryDatabase();
+  const bank = new CrashingBank();
+  const a = await boot(db, bank, { autoDispatch: false, leaseMs: 40 });
+  const approved = await approveHold(a);
+  bank.hang = 'AFTER_APPLY';
+  void a.dispatcher.dispatchKey(approved.actionExecutionKey); // "process dies" mid-call
+  await waitFor(() => bank.applications.length === 1);
+  await a.dispatcher.stop(10);
+  assert.equal((await requestOf(a, approved.actionExecutionKey))?.status, 'DISPATCHING');
+
+  await new Promise((r) => setTimeout(r, 60)); // lease expires
+  const b = await boot(db, bank, { autoDispatch: false, backoffMs: () => 0 });
+  await b.dispatcher.drain();
+  const req = await requestOf(b, approved.actionExecutionKey);
+  assert.equal(req?.status, 'ACKNOWLEDGED');
+  assert.equal(bank.applications.length, 1, 'applied exactly once');
+  assert.equal(bank.submissions.length, 1, 'no re-send: the restart only looked the key up');
+  const snap = await as(ashaA, () => b.readModel.getSnapshot());
+  assert.equal(snap.receipts.filter((r) => r.actionExecutionKey === approved.actionExecutionKey).length, 1);
+  assert.ok(snap.auditLogs.some((e) => e.eventType === 'ACTION_DISPATCH_LEASE_EXPIRED'));
+  await b.shutdown();
+});
+
+test('Outbox recovery: a crash before the bank received the key re-sends with the SAME key after lookup', async () => {
+  const db = createMemoryDatabase();
+  const bank = new CrashingBank();
+  const a = await boot(db, bank, { autoDispatch: false, leaseMs: 40 });
+  const approved = await approveHold(a);
+  bank.hang = 'BEFORE_APPLY';
+  void a.dispatcher.dispatchKey(approved.actionExecutionKey);
+  await waitFor(() => bank.submissions.length === 1);
+  await a.dispatcher.stop(10);
+  await new Promise((r) => setTimeout(r, 60));
+
+  const b = await boot(db, bank, { autoDispatch: false, backoffMs: () => 0 });
+  await b.dispatcher.drain();
+  assert.equal((await requestOf(b, approved.actionExecutionKey))?.status, 'ACKNOWLEDGED');
+  assert.deepEqual(bank.submissions, [approved.actionExecutionKey, approved.actionExecutionKey], 'same key re-sent');
+  assert.equal(bank.applications.length, 1);
+  await b.shutdown();
+});
+
+test('Outbox recovery: attempts are bounded; an exhausted lease goes to MANUAL_REVIEW without a re-send', async () => {
+  const db = createMemoryDatabase();
+  const bank = new CrashingBank();
+  const a = await boot(db, bank, { autoDispatch: false, leaseMs: 40 });
+  const approved = await approveHold(a);
+  bank.hang = 'BEFORE_APPLY';
+  void a.dispatcher.dispatchKey(approved.actionExecutionKey);
+  await waitFor(() => bank.submissions.length === 1);
+  await a.dispatcher.stop(10);
+  await new Promise((r) => setTimeout(r, 60));
+
+  const b = await boot(db, bank, { autoDispatch: false, backoffMs: () => 0, maxAttempts: 1 });
+  await b.dispatcher.drain();
+  assert.equal((await requestOf(b, approved.actionExecutionKey))?.status, 'MANUAL_REVIEW');
+  assert.equal(bank.submissions.length, 1, 'no automatic re-send after the attempt budget');
+  assert.equal(bank.applications.length, 0);
+  const audit = (await as(ashaA, () => b.readModel.getSnapshot())).auditLogs;
+  assert.ok(audit.some((e) => e.eventType === 'ACTION_EXECUTION_MANUAL_REVIEW'));
+  await b.shutdown();
+});
+
+test('Outbox recovery: the background sweep processes pending work after a restart with no new approval', async () => {
+  const db = createMemoryDatabase();
+  const bank = new MockBankConnector();
+  const a = await boot(db, bank, { autoDispatch: false });
+  const approved = await approveHold(a);
+  await a.shutdown();
+  assert.equal((await requestOf(a, approved.actionExecutionKey))?.status, 'PENDING');
+
+  const b = await boot(db, bank, { sweepIntervalMs: 20, backoffMs: () => 0 });
+  assert.ok(b.dispatcher.running);
+  await waitFor(async () => (await requestOf(b, approved.actionExecutionKey))?.status === 'ACKNOWLEDGED');
+  assert.equal(bank.applications.length, 1);
+  await b.shutdown();
+  assert.equal(b.dispatcher.running, false, 'shutdown stops the sweep');
+});
+
+test('Outbox recovery: two dispatchers racing on the same outbox apply the instruction once', async () => {
+  const db = createMemoryDatabase();
+  const bank = new MockBankConnector();
+  const a = await boot(db, bank, { autoDispatch: false });
+  const b = await boot(db, bank, { autoDispatch: false });
+  const approved = await approveHold(a);
+  await Promise.all([a.dispatcher.drain(), b.dispatcher.drain(), a.dispatcher.dispatchKey(approved.actionExecutionKey)]);
+  assert.equal((await requestOf(a, approved.actionExecutionKey))?.status, 'ACKNOWLEDGED');
+  assert.equal(bank.applications.length, 1);
+  assert.equal(bank.submissions.length, 1);
+  await a.shutdown();
+  await b.shutdown();
+});
+
+test('Outbox recovery: a stopped dispatcher ignores kicks; work stays PENDING for the next worker', async () => {
+  const db = createMemoryDatabase();
+  const bank = new MockBankConnector();
+  const a = await boot(db, bank, { sweepIntervalMs: 20 });
+  await a.dispatcher.stop();
+  const approved = await approveHold(a); // approval kicks the (stopped) dispatcher
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal((await requestOf(a, approved.actionExecutionKey))?.status, 'PENDING');
+  assert.equal(bank.submissions.length, 0);
+  await a.shutdown();
+});

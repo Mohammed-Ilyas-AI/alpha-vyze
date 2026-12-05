@@ -5,8 +5,7 @@
 import type { LatencyClocks, TenantId } from '../../src/domain/types.ts';
 import type { BankConnector } from '../connectors/mockBankConnector.ts';
 import { currentContext } from '../context/requestContext.ts';
-import { appendAuditDeferred } from '../persistence/memory/memoryRepositories.ts';
-import { activeTransaction, type UnitOfWork } from '../persistence/memory/unitOfWork.ts';
+import { activeTransaction, type UnitOfWork } from '../persistence/transaction.ts';
 import type { RealtimeHub } from '../realtime/realtimeHub.ts';
 import type { AuditDraft, Repositories } from '../repositories/types.ts';
 import type { ObjectStorage } from '../storage/objectStorage.ts';
@@ -64,8 +63,8 @@ export async function audit(deps: ServiceDeps, draft: AuditDraft) {
 export async function auditDenial(deps: ServiceDeps, draft: AuditDraft): Promise<void> {
   const tx = activeTransaction();
   if (tx) {
-    tx.deferUntilSettled(() => {
-      const entry = appendAuditDeferred(deps.repos, draft);
+    tx.deferUntilSettled(async () => {
+      const entry = await deps.repos.audit.append(draft);
       activeTransaction()?.afterCommit(() => deps.hub.publish('audit:new', entry, entry.tenantId));
     });
     return;
