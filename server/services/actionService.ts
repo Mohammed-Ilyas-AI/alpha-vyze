@@ -25,7 +25,7 @@ import type {
   TransactionRecord,
 } from '../../src/domain/types.ts';
 import { currentActor } from '../context/requestContext.ts';
-import type { ExecutionRequest, OutboxRecord } from '../repositories/types.ts';
+import { scenarioRunIdFor, type ExecutionRequest, type OutboxRecord } from '../repositories/types.ts';
 import type { AccessService } from './accessService.ts';
 import type { CaseService } from './caseService.ts';
 import type { OutboxDispatcher } from './outboxDispatcher.ts';
@@ -195,6 +195,23 @@ export class ActionService {
         updatedAt: nowIso(),
       };
       await repos.actions.save(next);
+      // Immutable approval record; its unique id is the database-level guard against a second
+      // approval of the same action in the same scenario run.
+      const scenarioRunId = scenarioRunIdFor((await repos.workspace.get()).scenarioRunCounter);
+      await repos.approvals.insert({
+        id: `${scenarioRunId}:${next.id}`,
+        tenantId: next.tenantId,
+        scenarioRunId,
+        actionId: next.id,
+        caseId: next.caseId,
+        actionType: next.actionType,
+        proposerId: next.proposerId,
+        approverId: actor.actorId,
+        approverRole: actor.role,
+        actionExecutionKey: next.actionExecutionKey,
+        approvedRevision: next.revision,
+        approvedAt: next.updatedAt,
+      });
       const c = await repos.cases.get(next.caseId);
       if (c) await repos.cases.save(await this.cases.withFreshTruthChain(c));
       await this.writeExecutionRequest(next);

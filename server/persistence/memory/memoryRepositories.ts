@@ -18,8 +18,16 @@ import type {
 } from '../../../src/domain/types.ts';
 import { currentContext } from '../../context/requestContext.ts';
 import type {
+  AgentFindingRecord,
+  AppendOnlyRepository,
+  ApprovalRecord,
   AuditDraft,
   AuditRepository,
+  InstitutionRecord,
+  InvestigationRunRecord,
+  PolicyVersionRecord,
+  ReplayCheckpointRecord,
+  ScenarioRunRecord,
   ExecutionRequest,
   OutboxRecord,
   PolicyRepository,
@@ -36,6 +44,7 @@ import type {
 import { assertSystemContext, DEMO_TENANTS, readableTenantsForContext } from '../tenantGuard.ts';
 import { MemoryCollection, TenantWriteForbiddenError } from './memoryCollection.ts';
 import type { Database } from '../database.ts';
+import { MemoryQuotaStore } from '../../quota.ts';
 import { activeTransaction, MemoryUnitOfWork, NoActiveTransactionError } from './unitOfWork.ts';
 
 export const AUDIT_GENESIS_HASH = 'VYZE-GENESIS-20261122';
@@ -79,6 +88,25 @@ class MemoryTenantRepository<T extends { tenantId: TenantId }> implements Tenant
   }
   async replaceAll(docs: T[]): Promise<void> {
     this.coll.replaceAll(docs);
+  }
+}
+
+/** Insert-only repository over a tenant collection (immutable records). */
+class MemoryAppendOnlyRepository<T extends { tenantId: TenantId }> implements AppendOnlyRepository<T> {
+  constructor(
+    protected readonly coll: MemoryCollection<T>,
+    protected readonly readable: ReadScopeResolver
+  ) {}
+  async get(id: string): Promise<T | null> {
+    const doc = this.coll.get(id);
+    return doc && new Set(this.readable()).has(doc.tenantId) ? doc : null;
+  }
+  async listReadable(): Promise<T[]> {
+    const set = new Set(this.readable());
+    return this.coll.values().filter((d) => set.has(d.tenantId));
+  }
+  async insert(doc: T): Promise<T> {
+    return this.coll.insert(doc);
   }
 }
 
@@ -237,18 +265,47 @@ export function createMemoryDatabase(): MemoryDatabase {
     return entry;
   }
 
-  // --- policies: one per tenant ---
-  const policyColl = new MemoryCollection<TenantRiskPolicy>('policies', (d) => d.tenantId, (d) => d.tenantId);
+  // --- policies: versioned; exactly one active version per tenant ---
+  const policyVersionColl = byId<PolicyVersionRecord>('policyVersions');
+  const versionsOf = (tenantId: TenantId) =>
+    policyVersionColl
+      .values()
+      .filter((v) => v.tenantId === tenantId)
+      .sort((a, b) => a.version - b.version);
+  const assertPolicyReadable = (tenantId: TenantId) => {
+    const ctx = currentContext('policy read');
+    if (ctx.kind === 'user' && tenantId !== ctx.actor.tenantId && !readable().includes(tenantId)) {
+      throw new TenantWriteForbiddenError('policies', tenantId);
+    }
+  };
   const policies: PolicyRepository = {
     async get(tenantId) {
-      const ctx = currentContext('policy read');
-      if (ctx.kind === 'user' && tenantId !== ctx.actor.tenantId && !readable().includes(tenantId)) {
-        throw new TenantWriteForbiddenError('policies', tenantId);
-      }
-      return policyColl.get(tenantId) ?? { ...DEFAULT_VELORA_POLICY, tenantId };
+      assertPolicyReadable(tenantId);
+      const active = versionsOf(tenantId).find((v) => v.active);
+      return active?.policy ?? { ...DEFAULT_VELORA_POLICY, tenantId };
     },
     async save(policy) {
-      return policyColl.upsert(policy);
+      const ctx = currentContext('policy write');
+      const all = versionsOf(policy.tenantId);
+      const now = new Date().toISOString();
+      for (const v of all.filter((x) => x.active)) {
+        policyVersionColl.replace({ ...v, active: false, supersededAt: now });
+      }
+      const version = (all[all.length - 1]?.version ?? 0) + 1;
+      policyVersionColl.insert({
+        id: `${policy.tenantId}:v${version}`,
+        tenantId: policy.tenantId,
+        version,
+        active: true,
+        policy,
+        createdBy: ctx.kind === 'user' ? ctx.userId : `system:${ctx.reason}`,
+        createdAt: now,
+      });
+      return policy;
+    },
+    async history(tenantId) {
+      assertPolicyReadable(tenantId);
+      return versionsOf(tenantId);
     },
   };
 
@@ -267,6 +324,11 @@ export function createMemoryDatabase(): MemoryDatabase {
     },
   };
 
+  const findingColl = byId<AgentFindingRecord>('agentFindings');
+  const approvalColl = byId<ApprovalRecord>('approvals');
+  const scenarioRunColl = byId<ScenarioRunRecord>('scenarioRuns');
+  const checkpointColl = byId<ReplayCheckpointRecord>('replayCheckpoints');
+
   const repos: Repositories = {
     workspace,
     transactions: repo<TransactionRecord>('transactions'),
@@ -284,6 +346,39 @@ export function createMemoryDatabase(): MemoryDatabase {
     policies,
     stress,
     sequences,
+    institutions: repo<InstitutionRecord>('institutions'),
+    investigationRuns: repo<InvestigationRunRecord>('investigationRuns'),
+    agentFindings: Object.assign(new MemoryAppendOnlyRepository(findingColl, readable), {
+      async listByRun(runId: string) {
+        const set = new Set(readable());
+        return findingColl.values().filter((f) => f.runId === runId && set.has(f.tenantId));
+      },
+    }),
+    approvals: Object.assign(new MemoryAppendOnlyRepository(approvalColl, readable), {
+      async findByAction(scenarioRunId: string, actionId: string) {
+        const set = new Set(readable());
+        return (
+          approvalColl
+            .values()
+            .find((a) => a.scenarioRunId === scenarioRunId && a.actionId === actionId && set.has(a.tenantId)) ?? null
+        );
+      },
+    }),
+    scenarioRuns: Object.assign(new MemoryAppendOnlyRepository(scenarioRunColl, readable), {
+      async listAll() {
+        assertSystemContext('scenarioRuns.listAll');
+        return [...scenarioRunColl.values()];
+      },
+    }),
+    replayCheckpoints: Object.assign(new MemoryTenantRepository(checkpointColl, readable), {
+      async listByRun(runId: string) {
+        const set = new Set(readable());
+        return checkpointColl
+          .values()
+          .filter((c) => c.runId === runId && set.has(c.tenantId))
+          .sort((a, b) => a.chunk - b.chunk);
+      },
+    }),
   };
 
   const knownTenants = () => [...DEMO_TENANTS];
@@ -293,6 +388,7 @@ export function createMemoryDatabase(): MemoryDatabase {
     uow: new MemoryUnitOfWork(knownTenants),
     knownTenants,
     activeScenarioId,
+    quotaStore: new MemoryQuotaStore(),
     async close() {},
   };
 }

@@ -7,6 +7,7 @@
  * the fixture writes then run in a SYSTEM context because P1 rewrites the partner banks' synthetic
  * fixtures. Audit history is never truncated.
  */
+import { createHash } from 'node:crypto';
 import { computeTruthChain } from '../../src/domain/evidenceGuard.ts';
 import {
   buildCorrelatedAlert,
@@ -138,6 +139,16 @@ function ensureCaseForAlert(ws: CaseWorkingSet, alert: AlertRecord, tx: Transact
     note: 'A08 draft prepared. Dispatch sandbox contact or trigger trusted bank-app step-up.',
   });
   return newCase;
+}
+
+/** sha256 over the canonical fixture, so a replay can be checked against the original load. */
+export function fixtureHash(scenarioId: string, transactions: unknown[], auxiliaryEvents: unknown[]): string {
+  const h = createHash('sha256');
+  h.update(scenarioId);
+  for (const t of transactions) h.update(JSON.stringify(t));
+  h.update('|aux|');
+  for (const e of auxiliaryEvents) h.update(JSON.stringify(e));
+  return h.digest('hex');
 }
 
 export class ScenarioService {
@@ -307,6 +318,19 @@ export class ScenarioService {
         entityId: primaryCase?.id ?? bundle.scenarioId,
         summary: `[${scenarioRunId}] Loaded ${bundle.scenarioId} (prior workspace state superseded; audit history preserved): ${bundle.totalFinancialCount} unique financial txns + ${bundle.auxiliaryEvents.length} auxiliary events evaluated deterministically in ${detectionMs}ms (0 LLM calls on payment path).`,
         tenantId: bundle.primaryTenantId,
+      });
+      await repos.scenarioRuns.insert({
+        id: scenarioRunId,
+        tenantId: bundle.primaryTenantId,
+        scenarioId: bundle.scenarioId,
+        runNumber: scenarioRunCounter,
+        startedBy: actor.actorId,
+        fixtureHash: fixtureHash(bundle.scenarioId, bundle.transactions, bundle.auxiliaryEvents),
+        financialTransactionCount: bundle.totalFinancialCount,
+        auxiliaryEventCount: bundle.auxiliaryEvents.length,
+        alertCount: alerts.length,
+        caseCount: cases.length,
+        loadedAt: generatedAt,
       });
       emit(this.deps, 'snapshot:refresh', { scenarioId: bundle.scenarioId });
     });

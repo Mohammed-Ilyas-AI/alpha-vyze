@@ -178,6 +178,20 @@ export class StressService {
         });
       }
       await repos.stress.save({ checkpoint: cp, holdKeys: [...holdKeys] });
+      const prior = await repos.replayCheckpoints.get(`${cp.runId}:${nextChunk}`);
+      await repos.replayCheckpoints.upsert({
+        id: `${cp.runId}:${nextChunk}`,
+        tenantId: actor.tenantId,
+        runId: cp.runId,
+        chunk: nextChunk,
+        processedEvents: cp.processedEvents,
+        flaggedCount: cp.flaggedCount,
+        uniqueHoldsProposed: cp.uniqueHoldsProposed,
+        duplicateHoldsPrevented: cp.duplicateHoldsPrevented,
+        totalVolumePaise: cp.totalVolumePaise,
+        replayed: prior !== null,
+        recordedAt: nowIso(),
+      });
       emit(this.deps, 'stress:update', cp);
     });
   }

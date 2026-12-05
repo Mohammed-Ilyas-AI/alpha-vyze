@@ -3,6 +3,7 @@
  * unit of work, realtime hub, bank connector and object storage into the service layer.
  * PERSISTENCE=memory today; Phase 4/5 adds a MongoDB container with the same services.
  */
+import { createTenantQuotas, type QuotaStore, type TenantQuotas } from '../quota.ts';
 import { MockBankConnector } from '../connectors/mockBankConnector.ts';
 import { withSystemContext } from '../context/requestContext.ts';
 import type { Database } from '../persistence/database.ts';
@@ -27,6 +28,12 @@ import { ScenarioService } from './scenarioService.ts';
 import { StressService } from './stressService.ts';
 import { Telemetry, type ServiceDeps } from './support.ts';
 
+const DEMO_INSTITUTION_NAMES: Record<string, string> = {
+  'tenant-velora-demo': 'Velora Demo Bank',
+  'tenant-northstar-demo': 'Northstar Demo Bank',
+  'tenant-orbis-demo': 'Orbis Demo Bank',
+};
+
 export interface VyzeServices {
   deps: ServiceDeps;
   db: Database;
@@ -44,6 +51,8 @@ export interface VyzeServices {
   readModel: ReadModelService;
   /** Lawful-oversight access audit (per-case, document Q&A, exports). */
   oversight: OversightAuditService;
+  /** Per-tenant quotas over the database's quota store. */
+  quotas: TenantQuotas;
   /** Resolves once the database is bootstrapped (fresh: policies + P0; restart: as persisted). */
   ready: Promise<void>;
   /** Stops workers (stress, dispatcher sweep). Does not close the database. */
@@ -61,6 +70,8 @@ export interface CreateServicesOptions {
   /** Existing database (restart / multi-instance tests). Default: a fresh in-memory database. */
   database?: Database;
   oversight?: OversightAuditOptions;
+  /** Quota counter store. Default: the database's own (memory: in-process). */
+  quotaStore?: QuotaStore;
 }
 
 export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
@@ -90,6 +101,7 @@ export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
   const briefs = new BriefService(deps, readModel);
   const stress = new StressService(deps, access);
   const oversight = new OversightAuditService(deps, opts.oversight);
+  const quotas = createTenantQuotas(opts.quotaStore ?? db.quotaStore);
   scenarios.stopStressWorker = () => stress.stop();
 
   // Fresh database: seed policies and load the initial scenario. Restart (persisted workspace):
@@ -98,8 +110,20 @@ export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
     const ws = await db.repos.workspace.get();
     if (ws.scenarioRunCounter === 0) {
       await uow.run(async () => {
+        const createdAt = new Date().toISOString();
         for (const tenantId of DEMO_TENANTS) {
           await db.repos.policies.save({ ...DEFAULT_VELORA_POLICY, tenantId });
+          const name = DEMO_INSTITUTION_NAMES[tenantId] ?? tenantId;
+          await db.repos.institutions.upsert({
+            id: tenantId,
+            tenantId,
+            legalName: name,
+            shortName: name.split(' ')[0],
+            kind: 'BANK',
+            country: 'IN',
+            status: 'ACTIVE',
+            createdAt,
+          });
         }
       });
       await scenarios.loadAsSystem(opts.initialScenarioId ?? 'velora-p0-flagship', opts.bootstrapActor ?? SYSTEM_ACTOR);
@@ -123,6 +147,7 @@ export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
     stress,
     readModel,
     oversight,
+    quotas,
     ready,
     async shutdown() {
       stress.stop();

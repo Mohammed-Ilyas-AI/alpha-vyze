@@ -4,12 +4,14 @@
  * transitionCaseStatus). The Gemini call runs outside any transaction; its result is applied to
  * the latest case revision in a short transaction afterwards.
  */
+import { randomUUID } from 'node:crypto';
 import { buildBoundedFundGraph } from '../../src/domain/fundGraph.ts';
 import { assertCaseTransition, DomainConflictError } from '../../src/domain/stateMachines.ts';
 import type { AgentTaskRecord, CaseRecord, FundGraphSnapshot, SpecialistAgentId } from '../../src/domain/types.ts';
 import { currentActor } from '../context/requestContext.ts';
 import { runGeminiCaseReasoning } from '../geminiService.ts';
 import { cloneDoc } from '../persistence/memory/memoryCollection.ts';
+import { scenarioRunIdFor } from '../repositories/types.ts';
 import type { AccessService } from './accessService.ts';
 import { truthChainFor } from './scenarioService.ts';
 import { audit, emit, nowIso, type ServiceDeps } from './support.ts';
@@ -172,6 +174,44 @@ export class CaseService {
       next.orchestrationBudget.maxAgentTasksPerCase = 10;
       next.orchestrationBudget.agentTasksRun = next.agentTasks.filter((t) => t.status === 'COMPLETED').length;
       const saved = await repos.cases.save(next);
+
+      // Investigation run + one immutable finding per agent completed in this run.
+      const runId = randomUUID();
+      const scenarioRunId = scenarioRunIdFor((await repos.workspace.get()).scenarioRunCounter);
+      const completedNow = next.agentTasks.filter((t) => t.status === 'COMPLETED' && t.completedAt === now);
+      const findingIds: string[] = [];
+      for (const t of completedNow) {
+        const finding = await repos.agentFindings.insert({
+          id: `${runId}:${t.agentId}`,
+          tenantId: next.tenantId,
+          runId,
+          caseId: next.id,
+          agentId: t.agentId,
+          agentName: t.name,
+          summary: t.summary,
+          findings: [...t.findings],
+          citedEvidenceIds: [...t.citedEvidenceIds],
+          strippedFabricatedIds: [...(t.strippedFabricatedIds ?? [])],
+          usedModel: t.usedModel,
+          createdAt: now,
+        });
+        findingIds.push(finding.id);
+      }
+      await repos.investigationRuns.insert({
+        id: runId,
+        tenantId: next.tenantId,
+        caseId: next.id,
+        scenarioRunId,
+        startedBy: actor.actorId,
+        modelUsed: reasoning.modelUsed,
+        usedRealModel,
+        elapsedMs,
+        startedAt: new Date(Date.now() - elapsedMs).toISOString(),
+        completedAt: now,
+        status: 'COMPLETED',
+        agentIds: completedNow.map((t) => t.agentId),
+        findingIds,
+      });
 
       const cv = await repos.customerVerifications.get(next.id);
       if (cv && cv.status === 'NOT_STARTED') {

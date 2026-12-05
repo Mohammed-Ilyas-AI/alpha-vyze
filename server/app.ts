@@ -49,7 +49,6 @@ import {
 import { assertLocalRequest, isLocalRequest, type IdentityPublicConfig } from './identity/identityMode.ts';
 import type { ResolvedSession, SessionService } from './identity/sessionService.ts';
 import { readableTenantsForContext } from './persistence/tenantGuard.ts';
-import { liveSessionQuota, ttsQuota } from './quota.ts';
 import type { VyzeServices } from './services/index.ts';
 
 export type AuthDecision = 'public' | 'session' | 'session+fresh';
@@ -580,7 +579,7 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
           });
           return;
         }
-        liveSessionQuota.consume(actor.tenantId);
+        await s.quotas.liveSession.consume(actor.tenantId);
         const focusCase = await s.readModel.resolveFocusCase(caseId);
         const ticket = issueVoiceSessionToken(actor, language, focusCase?.id, {
           sessionId: current.session.sessionId,
@@ -696,7 +695,7 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
 
         let audioWavBase64: string | null = null;
         if (body.speakReply && !policy.aiKillSwitch) {
-          ttsQuota.consume(actor.tenantId);
+          await s.quotas.tts.consume(actor.tenantId);
           const tts = await synthesizeAlertSpeechWav(parsed.spokenReply, policy.aiKillSwitch);
           audioWavBase64 = tts.audioWavBase64;
           if (tts.audioWavBase64) recordVoiceLatency(s, tts.latencyMs);
@@ -721,7 +720,7 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
         const actor = requireSession(session).context.actor;
         const { text } = ttsSchema.parse(req.body);
         const policy = await s.policies.getTenantPolicy(actor.tenantId);
-        if (!policy.aiKillSwitch) ttsQuota.consume(actor.tenantId);
+        if (!policy.aiKillSwitch) await s.quotas.tts.consume(actor.tenantId);
         const tts = await synthesizeAlertSpeechWav(text, policy.aiKillSwitch);
         if (tts.audioWavBase64) recordVoiceLatency(s, tts.latencyMs);
         res.json({ ok: true, ...tts });
