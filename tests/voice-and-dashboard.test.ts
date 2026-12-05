@@ -182,14 +182,14 @@ test('Bilingual English and Tamil voice command intent parser covers all require
   }
 });
 
-test('Backend bankScope enforces strict P0 single-bank isolation, P1 per-bank scoping, and 403 unauthorized rejection', () => {
+test('Backend bankScope enforces strict P0 single-bank isolation, P1 per-bank scoping, and 403 unauthorized rejection', async () => {
   const store = new AlphaVyzeStore();
   const asha = DEMO_ACTORS['actor-asha'];
   const orbis = DEMO_ACTORS['actor-orbis'];
   const northstar = DEMO_ACTORS['actor-northstar'];
 
   // 1. P0 verification: Velora-only (never shows Northstar or Orbis)
-  const p0 = store.getSnapshot(asha, 'ALL_AUTHORIZED');
+  const p0 = await store.getSnapshot(asha, 'ALL_AUTHORIZED');
   assert.equal(p0.scenarioTier, 'P0');
   assert.equal(p0.financialTransactionCount, 200);
   assert.equal(p0.auxiliaryEventCount, 16);
@@ -198,17 +198,17 @@ test('Backend bankScope enforces strict P0 single-bank isolation, P1 per-bank sc
   assert.ok(p0.riskHotspots.every((h) => h.bankId === 'tenant-velora-demo'));
 
   // Requesting Northstar or Orbis in P0 must fail with HTTP 403
-  assert.throws(
+  await assert.rejects(
     () => store.getSnapshot(asha, 'tenant-northstar-demo'),
     (err: unknown) => err instanceof DomainConflictError && err.statusCode === 403
   );
-  assert.throws(
+  await assert.rejects(
     () => store.getSnapshot(asha, 'tenant-orbis-demo'),
     (err: unknown) => err instanceof DomainConflictError && err.statusCode === 403
   );
 
   // 2. P1 verification: 3-bank intelligence + per-bank backend isolation
-  const p1All = store.loadScenario('cross-bank-10k', asha);
+  const p1All = await store.loadScenario('cross-bank-10k', asha);
   assert.equal(p1All.scenarioTier, 'P1');
   assert.equal(p1All.financialTransactionCount, 10_000);
   assert.equal(p1All.connectedBanks.length, 3);
@@ -228,7 +228,7 @@ test('Backend bankScope enforces strict P0 single-bank isolation, P1 per-bank sc
   }
 
   // Isolating Northstar via backend bankScope
-  const p1Northstar = store.getSnapshot(asha, 'tenant-northstar-demo');
+  const p1Northstar = await store.getSnapshot(asha, 'tenant-northstar-demo');
   assert.equal(p1Northstar.financialTransactionCount, 2100);
   assert.equal(p1Northstar.connectedBanks.length, 1);
   assert.equal(p1Northstar.connectedBanks[0].shortName, 'Northstar');
@@ -238,7 +238,7 @@ test('Backend bankScope enforces strict P0 single-bank isolation, P1 per-bank sc
   assert.ok(p1Northstar.riskHotspots.every((h) => h.bankId === 'tenant-northstar-demo'));
 
   // Isolating Orbis via backend bankScope
-  const p1Orbis = store.getSnapshot(asha, 'tenant-orbis-demo');
+  const p1Orbis = await store.getSnapshot(asha, 'tenant-orbis-demo');
   assert.equal(p1Orbis.financialTransactionCount, 1700);
   assert.equal(p1Orbis.connectedBanks.length, 1);
   assert.equal(p1Orbis.connectedBanks[0].shortName, 'Orbis');
@@ -246,23 +246,24 @@ test('Backend bankScope enforces strict P0 single-bank isolation, P1 per-bank sc
   assert.match(p1Orbis.cases[0].id, /^CASE-O-/);
 
   // 3. Single-tenant operators attempting unauthorized cross-bank scope receive 403
-  assert.throws(
+  await assert.rejects(
     () => store.getSnapshot(orbis, 'tenant-velora-demo'),
     (err: unknown) => err instanceof DomainConflictError && err.statusCode === 403
   );
-  assert.throws(
+  await assert.rejects(
     () => store.getSnapshot(northstar, 'tenant-velora-demo'),
     (err: unknown) => err instanceof DomainConflictError && err.statusCode === 403
   );
-  assert.throws(
+  await assert.rejects(
     () => store.getCaseOrThrow('CASE-V-001', orbis),
     (err: unknown) => err instanceof DomainConflictError && err.statusCode === 403
   );
 
   // Orbis operator ALL_AUTHORIZED only returns Orbis
-  const orbisOwn = store.getSnapshot(orbis, 'ALL_AUTHORIZED');
+  const orbisOwn = await store.getSnapshot(orbis, 'ALL_AUTHORIZED');
   assert.equal(orbisOwn.connectedBanks.length, 1);
   assert.equal(orbisOwn.connectedBanks[0].id, 'tenant-orbis-demo');
+  store.shutdown();
 });
 
 test('Natural Earth 50m South Asia GeoJSON and synthetic hub coordinates are valid for 3D WebGL extrusion', () => {

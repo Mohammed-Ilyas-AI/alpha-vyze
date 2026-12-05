@@ -1,0 +1,158 @@
+/**
+ * Development / test identity seed (ADR 0002 §2.7). Replaces the Phase 1 DEMO_ACTORS sign-in.
+ *
+ * Seeds demo users, memberships and the lawful-oversight grant into the identity store and,
+ * in emulator mode, creates matching email/password accounts in the Firebase Auth EMULATOR.
+ * Never runs against a real Firebase project: seedFirebaseEmulator refuses without an emulator
+ * host, and the demo password below only works in the emulator.
+ */
+import type { TenantId } from '../../src/domain/types.ts';
+import type { GrantRecord, IdentityStore, MembershipRecord, UserRecord } from './identityStore.ts';
+
+/** Emulator-only credential. Not a secret: it is meaningless outside the local Auth emulator. */
+export const DEMO_EMULATOR_PASSWORD = 'vyze-demo-emulator-only';
+
+export interface DemoPersona {
+  userId: string;
+  firebaseUid: string;
+  email: string;
+  displayName: string;
+  memberships: Array<{ membershipId: string; tenantId: TenantId; bankName: string; role: MembershipRecord['roles'][number] }>;
+}
+
+const VELORA = { tenantId: 'tenant-velora-demo' as TenantId, bankName: 'Velora Demo Bank' };
+
+export const DEMO_PERSONAS: DemoPersona[] = [
+  {
+    userId: 'usr_asha',
+    firebaseUid: 'fb-demo-asha',
+    email: 'asha.nair@velora.demo',
+    displayName: 'Asha Nair',
+    memberships: [{ membershipId: 'mem_asha_velora', ...VELORA, role: 'ANALYST' }],
+  },
+  {
+    userId: 'usr_vikram',
+    firebaseUid: 'fb-demo-vikram',
+    email: 'vikram.menon@velora.demo',
+    displayName: 'Vikram Menon',
+    memberships: [{ membershipId: 'mem_vikram_velora', ...VELORA, role: 'APPROVER' }],
+  },
+  {
+    userId: 'usr_meera',
+    firebaseUid: 'fb-demo-meera',
+    email: 'meera.krishnan@velora.demo',
+    displayName: 'Meera Krishnan',
+    memberships: [{ membershipId: 'mem_meera_velora', ...VELORA, role: 'AUDITOR' }],
+  },
+  {
+    userId: 'usr_priya',
+    firebaseUid: 'fb-demo-priya',
+    email: 'priya.subramani@northstar.demo',
+    displayName: 'Priya Subramani',
+    memberships: [
+      { membershipId: 'mem_priya_northstar', tenantId: 'tenant-northstar-demo', bankName: 'Northstar Demo Bank', role: 'ANALYST' },
+    ],
+  },
+  {
+    userId: 'usr_devon',
+    firebaseUid: 'fb-demo-devon',
+    email: 'devon.rao@orbis.demo',
+    displayName: 'Devon Rao',
+    memberships: [{ membershipId: 'mem_devon_orbis', tenantId: 'tenant-orbis-demo', bankName: 'Orbis Demo Bank', role: 'ANALYST' }],
+  },
+  {
+    userId: 'usr_jco',
+    firebaseUid: 'fb-demo-jco',
+    email: 'oversight@jco.demo',
+    displayName: 'Joint Cyber Oversight',
+    memberships: [{ membershipId: 'mem_jco_velora', ...VELORA, role: 'LAWFUL_OVERSIGHT' }],
+  },
+  {
+    // One human, two memberships in the same bank: proves 4-eyes compares the canonical userId.
+    userId: 'usr_ravi',
+    firebaseUid: 'fb-demo-ravi',
+    email: 'ravi.iyer@velora.demo',
+    displayName: 'Ravi Iyer',
+    memberships: [
+      { membershipId: 'mem_ravi_analyst', ...VELORA, role: 'ANALYST' },
+      { membershipId: 'mem_ravi_approver', ...VELORA, role: 'APPROVER' },
+    ],
+  },
+];
+
+export const LAWFUL_GRANT_ID = 'grant_jco_velora_read';
+
+export async function seedIdentityStore(store: IdentityStore, now = new Date()): Promise<void> {
+  const createdAt = now.toISOString();
+  for (const p of DEMO_PERSONAS) {
+    const user: UserRecord = {
+      userId: p.userId,
+      firebaseUid: p.firebaseUid,
+      email: p.email,
+      displayName: p.displayName,
+      status: 'ACTIVE',
+      createdAt,
+    };
+    await store.upsertUser(user);
+    for (const m of p.memberships) {
+      await store.upsertMembership({
+        membershipId: m.membershipId,
+        userId: p.userId,
+        organizationId: `org_${m.tenantId}`,
+        tenantId: m.tenantId,
+        bankName: m.bankName,
+        roles: [m.role],
+        status: 'ACTIVE',
+        createdAt,
+      });
+    }
+  }
+  const grant: GrantRecord = {
+    grantId: LAWFUL_GRANT_ID,
+    membershipId: 'mem_jco_velora',
+    grantorTenantId: 'tenant-velora-demo',
+    granteeTenantId: 'tenant-velora-demo',
+    scope: 'READ',
+    lawfulRequestId: 'LAWFUL_REQUEST_SIMULATED-2026-884',
+    expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+  };
+  await store.upsertGrant(grant);
+}
+
+/** Public persona list for the demo switcher (emulator mode only). */
+export function demoPersonaDirectory() {
+  return DEMO_PERSONAS.map((p) => ({
+    actorId: p.userId,
+    displayName: p.displayName,
+    role: p.memberships[0].role,
+    tenantId: p.memberships[0].tenantId,
+    bankName: p.memberships[0].bankName,
+    email: p.email,
+  }));
+}
+
+interface EmulatorAdmin {
+  createUser(props: { uid: string; email: string; password: string; displayName: string; emailVerified: boolean }): Promise<unknown>;
+  getUser(uid: string): Promise<unknown>;
+}
+
+/** Creates the demo accounts in the Firebase Auth EMULATOR (idempotent). */
+export async function seedFirebaseEmulator(admin: EmulatorAdmin, emulatorHost: string | undefined): Promise<number> {
+  if (!emulatorHost) throw new Error('seedFirebaseEmulator only runs against the Firebase Auth emulator.');
+  let created = 0;
+  for (const p of DEMO_PERSONAS) {
+    try {
+      await admin.getUser(p.firebaseUid);
+    } catch {
+      await admin.createUser({
+        uid: p.firebaseUid,
+        email: p.email,
+        password: DEMO_EMULATOR_PASSWORD,
+        displayName: p.displayName,
+        emailVerified: true,
+      });
+      created += 1;
+    }
+  }
+  return created;
+}

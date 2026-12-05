@@ -146,6 +146,9 @@ export function getVoiceGatewayStatus(aiKillSwitch: boolean): VoiceGatewayStatus
 interface VoiceSessionTicket {
   token: string;
   actor: ActorContext;
+  /** Server session the ticket is bound to (Phase 2). The upgrade must present the same session. */
+  sessionId?: string;
+  membershipId?: string;
   language: 'en' | 'ta';
   /** Case the analyst had focused when arming voice (already tenant-validated by the caller). */
   focusCaseId?: string;
@@ -154,12 +157,17 @@ interface VoiceSessionTicket {
 }
 
 const voiceSessionTickets = new Map<string, VoiceSessionTicket>();
-const VOICE_TICKET_TTL_MS = 5 * 60 * 1000;
+/** ADR 0002 §2.6: voice tickets live 60 seconds (override with VYZE_VOICE_TICKET_TTL_MS). */
+function getVoiceTicketTtlMs(): number {
+  const n = Number.parseInt(process.env.VYZE_VOICE_TICKET_TTL_MS ?? '', 10);
+  return Number.isFinite(n) && n >= 1000 ? n : 60_000;
+}
 
 export function issueVoiceSessionToken(
   actor: ActorContext,
   language: 'en' | 'ta',
-  focusCaseId?: string
+  focusCaseId?: string,
+  binding?: { sessionId: string; membershipId?: string }
 ): { token: string; expiresAt: string; wsPath: string; liveModel: string } {
   const now = Date.now();
   // Prune expired tickets
@@ -167,10 +175,12 @@ export function issueVoiceSessionToken(
     if (ticket.expiresAt <= now) voiceSessionTickets.delete(k);
   }
   const token = crypto.randomBytes(24).toString('base64url');
-  const expiresAt = now + VOICE_TICKET_TTL_MS;
+  const expiresAt = now + getVoiceTicketTtlMs();
   voiceSessionTickets.set(token, {
     token,
     actor,
+    sessionId: binding?.sessionId,
+    membershipId: binding?.membershipId,
     language,
     focusCaseId,
     createdAt: now,
@@ -944,6 +954,43 @@ export interface LiveToolHandlerResult {
 export interface LiveToolContext {
   /** Case currently focused by the analyst in this live session (client hint; executor re-validates tenant access). */
   focusCaseId?: string;
+  /** Server session the socket is bound to; the executor re-resolves (and re-authorizes) it per call. */
+  sessionId?: string;
+}
+
+/** Identity proven by the upgrade request's own session cookie. */
+export interface UpgradeIdentity {
+  actor: ActorContext;
+  sessionId?: string;
+}
+
+const liveSocketsBySession = new Map<string, Set<WebSocket>>();
+
+/** Closes every Live socket bound to a revoked or expired server session. Returns how many closed. */
+export function closeLiveSocketsForSession(sessionId: string, reason = 'Session revoked'): number {
+  const sockets = liveSocketsBySession.get(sessionId);
+  if (!sockets) return 0;
+  let closed = 0;
+  for (const ws of sockets) {
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+      try {
+        ws.send(
+          JSON.stringify({
+            type: 'status',
+            status: 'DEGRADED_TEXT_ONLY',
+            errorCode: 'SESSION_REVOKED',
+            message: 'Your session ended. Sign in again to re-arm voice.',
+          })
+        );
+      } catch {
+        // socket already closing
+      }
+      ws.close(4401, reason);
+      closed += 1;
+    }
+  }
+  liveSocketsBySession.delete(sessionId);
+  return closed;
 }
 
 export type LiveToolExecutor = (
@@ -1027,11 +1074,11 @@ export function attachGeminiLiveProxy(
   getContextPrompt: (
     actor: ActorContext,
     language: 'en' | 'ta',
-    focusCaseId?: string
-  ) => {
-    systemPrompt: string;
-    aiKillSwitch: boolean;
-  },
+    focusCaseId?: string,
+    sessionId?: string
+  ) =>
+    | { systemPrompt: string; aiKillSwitch: boolean }
+    | Promise<{ systemPrompt: string; aiKillSwitch: boolean }>,
   recordVoiceLatency: (ms: number) => void,
   executeLiveTool: LiveToolExecutor,
   /**
@@ -1039,13 +1086,22 @@ export function attachGeminiLiveProxy(
    * When provided, the ticket must belong to that same principal, so a leaked ticket cannot be
    * redeemed from another browser session.
    */
-  authenticateUpgrade?: (request: IncomingMessage) => ActorContext | null
+  authenticateUpgrade?: (
+    request: IncomingMessage
+  ) => UpgradeIdentity | null | Promise<UpgradeIdentity | null>,
+  /** Cross-site WebSocket hijacking guard: returns false for a disallowed Origin (ADR 0002 §2.6). */
+  isAllowedOrigin?: (request: IncomingMessage) => boolean
 ): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true });
 
   httpServer.on('upgrade', (request: IncomingMessage, socket, head) => {
     const urlPath = request.url?.split('?')[0] ?? '';
     if (urlPath === '/ws/live') {
+      if (isAllowedOrigin && !isAllowedOrigin(request)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       wss.handleUpgrade(request, socket, head, (ws) => {
         wss.emit('connection', ws, request);
       });
@@ -1073,8 +1129,12 @@ export function attachGeminiLiveProxy(
     }
 
     if (authenticateUpgrade) {
-      const sessionActor = authenticateUpgrade(request);
-      if (!sessionActor || sessionActor.actorId !== ticket.actor.actorId) {
+      const identity = await authenticateUpgrade(request);
+      const sessionMismatch =
+        !identity ||
+        identity.actor.actorId !== ticket.actor.actorId ||
+        (ticket.sessionId !== undefined && identity.sessionId !== ticket.sessionId);
+      if (sessionMismatch) {
         if (clientWs.readyState === WebSocket.OPEN) {
           clientWs.send(
             JSON.stringify({
@@ -1092,7 +1152,17 @@ export function attachGeminiLiveProxy(
 
     const { actor, language } = ticket;
     let focusCaseId: string | undefined = ticket.focusCaseId;
-    const { systemPrompt, aiKillSwitch } = getContextPrompt(actor, language, focusCaseId);
+    if (ticket.sessionId) {
+      const set = liveSocketsBySession.get(ticket.sessionId) ?? new Set<WebSocket>();
+      set.add(clientWs);
+      liveSocketsBySession.set(ticket.sessionId, set);
+      clientWs.on('close', () => {
+        const current = liveSocketsBySession.get(ticket.sessionId as string);
+        current?.delete(clientWs);
+        if (current && current.size === 0) liveSocketsBySession.delete(ticket.sessionId as string);
+      });
+    }
+    const { systemPrompt, aiKillSwitch } = await getContextPrompt(actor, language, focusCaseId, ticket.sessionId);
     const ai = getGenAIClient();
     const cfg = getGeminiRuntimeConfig();
 
@@ -1264,6 +1334,7 @@ export function attachGeminiLiveProxy(
                   try {
                     const toolRes = await executeLiveTool(fnName, fnArgs, actor, language, {
                       focusCaseId,
+                      sessionId: ticket.sessionId,
                     });
                     safeSend({
                       type: 'intentAction',
