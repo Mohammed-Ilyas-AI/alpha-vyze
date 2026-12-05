@@ -46,6 +46,7 @@ import {
   sessionCookie,
   UNSAFE_METHODS,
 } from './identity/httpSecurity.ts';
+import { assertLocalRequest, isLocalRequest, type IdentityPublicConfig } from './identity/identityMode.ts';
 import type { ResolvedSession, SessionService } from './identity/sessionService.ts';
 import { readableTenantsForContext } from './persistence/tenantGuard.ts';
 import { liveSessionQuota, ttsQuota } from './quota.ts';
@@ -53,12 +54,7 @@ import type { VyzeServices } from './services/index.ts';
 
 export type AuthDecision = 'public' | 'session' | 'session+fresh';
 
-export interface IdentityPublicConfig {
-  /** emulator: local Firebase Auth emulator + seeded demo accounts; firebase: a real project. */
-  mode: 'emulator' | 'firebase';
-  firebase: { apiKey: string; authDomain: string; projectId: string };
-  emulatorHost: string | null;
-}
+export type { IdentityPublicConfig };
 
 export interface AppDeps {
   services: VyzeServices;
@@ -847,6 +843,18 @@ export interface CreatedApp {
 export function createApp(deps: AppDeps): CreatedApp {
   const app = express();
   app.disable('x-powered-by');
+  if (deps.identity.mode === 'emulator') {
+    // Emulator lockdown: unsigned emulator tokens are only acceptable from this machine. This
+    // runs before every route, the SPA and the dev middleware.
+    app.use((req, _res, next) => {
+      try {
+        assertLocalRequest(req);
+        next();
+      } catch (err) {
+        next(err);
+      }
+    });
+  }
   app.use(express.json({ limit: '2mb' }));
 
   const routes = buildRoutes(deps);
@@ -987,6 +995,6 @@ export function attachLive(httpServer: HttpServer, deps: AppDeps) {
         return null;
       }
     },
-    (request) => isAllowedOrigin(request)
+    (request) => isAllowedOrigin(request) && (deps.identity.mode !== 'emulator' || isLocalRequest(request))
   );
 }
