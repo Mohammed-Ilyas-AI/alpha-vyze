@@ -397,6 +397,7 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
       handler: async (req, res) => {
         const c = await s.cases.getCaseOrThrow(String(req.params.caseId));
         const graph = await s.cases.getFundGraph(c.id);
+        await s.oversight.recordCaseAccess(c, 'CASE_VIEW');
         res.json({ caseRecord: c, fundGraph: graph });
       },
     },
@@ -405,7 +406,10 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
       path: '/api/cases/:caseId/graph',
       auth: 'session',
       handler: async (req, res) => {
-        res.json(await s.cases.getFundGraph(String(req.params.caseId)));
+        const c = await s.cases.getCaseOrThrow(String(req.params.caseId));
+        const graph = await s.cases.getFundGraph(c.id);
+        await s.oversight.recordCaseAccess(c, 'CASE_GRAPH');
+        res.json(graph);
       },
     },
     {
@@ -541,6 +545,7 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
       handler: async (req, res) => {
         const { question } = docQuestionSchema.parse(req.body);
         const doc = await s.documents.ask(String(req.params.docId), question);
+        await s.oversight.recordDocumentQa(doc);
         res.json({ ok: true, document: doc });
       },
     },
@@ -594,6 +599,7 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
         const snap = await snapshot();
         const policy = await s.policies.getTenantPolicy(actor.tenantId);
         const primaryCase = await s.readModel.resolveFocusCase(body.caseId);
+        if (primaryCase) await s.oversight.recordCaseAccess(primaryCase, 'VOICE');
 
         const txMatch =
           (await s.readModel.lookupTransaction(body.transactionId || body.utterance)) ??
@@ -765,6 +771,7 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
       handler: async (_req, res, session) => {
         const actor = requireSession(session).context.actor;
         const bundle = await s.readModel.buildComplianceExport();
+        await s.oversight.recordExport('BUNDLE', actor.tenantId);
         res.setHeader('Content-Disposition', `attachment; filename="alpha-vyze-bundle-${actor.tenantId}.json"`);
         res.json(bundle);
       },
@@ -776,6 +783,7 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
       handler: async (_req, res, session) => {
         const actor = requireSession(session).context.actor;
         const md = await s.readModel.buildMarkdownExecutiveReport();
+        await s.oversight.recordExport('REPORT', actor.tenantId);
         res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
         res.setHeader('Content-Disposition', `attachment; filename="alpha-vyze-report-${actor.tenantId}.md"`);
         res.send(md);
@@ -911,6 +919,9 @@ export function attachLive(httpServer: HttpServer, deps: AppDeps) {
           const snap = await s.readModel.getSnapshot();
           const requestedCaseId = typeof args.caseId === 'string' ? args.caseId : ctx?.focusCaseId;
           const primaryCase = await s.readModel.resolveFocusCase(requestedCaseId);
+          if (primaryCase && (toolName === 'case_summary' || toolName === 'trace_funds')) {
+            await s.oversight.recordCaseAccess(primaryCase, 'VOICE');
+          }
 
           if (toolName === 'summarize_shift') {
             const brief = await s.briefs.refresh(language);

@@ -20,6 +20,7 @@ import { CaseService } from './caseService.ts';
 import { CustomerAssuranceService } from './customerService.ts';
 import { DocumentService } from './documentService.ts';
 import { OutboxDispatcher, type DispatcherOptions } from './outboxDispatcher.ts';
+import { OversightAuditService, type OversightAuditOptions } from './oversightAuditService.ts';
 import { PolicyService } from './policyService.ts';
 import { ReadModelService } from './readModelService.ts';
 import { ScenarioService } from './scenarioService.ts';
@@ -41,6 +42,8 @@ export interface VyzeServices {
   briefs: BriefService;
   stress: StressService;
   readModel: ReadModelService;
+  /** Lawful-oversight access audit (per-case, document Q&A, exports). */
+  oversight: OversightAuditService;
   /** Resolves once the database is bootstrapped (fresh: policies + P0; restart: as persisted). */
   ready: Promise<void>;
   /** Stops workers (stress, dispatcher sweep). Does not close the database. */
@@ -57,6 +60,7 @@ export interface CreateServicesOptions {
   initialScenarioId?: string;
   /** Existing database (restart / multi-instance tests). Default: a fresh in-memory database. */
   database?: Database;
+  oversight?: OversightAuditOptions;
 }
 
 export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
@@ -85,6 +89,7 @@ export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
   const readModel = new ReadModelService(deps);
   const briefs = new BriefService(deps, readModel);
   const stress = new StressService(deps, access);
+  const oversight = new OversightAuditService(deps, opts.oversight);
   scenarios.stopStressWorker = () => stress.stop();
 
   // Fresh database: seed policies and load the initial scenario. Restart (persisted workspace):
@@ -117,6 +122,7 @@ export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
     briefs,
     stress,
     readModel,
+    oversight,
     ready,
     async shutdown() {
       stress.stop();
