@@ -62,18 +62,18 @@ const SIDEBAR_GROUPS: Array<{ title: string; items: NavSubItem[] }> = [
     title: 'OBSERVE',
     items: [
       { id: 'command-center', label: 'Command Center', surface: 'observe', icon: LayoutDashboard },
-      { id: 'transactions', label: 'Transactions', surface: 'observe', sectionId: 'observe-transactions', icon: ArrowLeftRight },
-      { id: 'alerts-events', label: 'Alerts & Events', surface: 'observe', icon: ShieldAlert },
+      { id: 'transactions', label: 'Transaction Explorer', surface: 'observe', sectionId: 'observe-transactions', icon: ArrowLeftRight },
+      { id: 'alerts-events', label: 'Alert & Event Queue', surface: 'observe', icon: ShieldAlert },
       { id: 'scenario-lab', label: 'Scenario Lab', surface: 'observe', icon: FlaskConical },
     ],
   },
   {
     title: 'INVESTIGATE',
     items: [
-      { id: 'case-observatory', label: 'Case Observatory', surface: 'investigate', sectionId: 'inv-top', icon: FolderKanban },
-      { id: 'investigation-room', label: 'Investigation Room', surface: 'investigate', sectionId: 'inv-agents', icon: FileSearch },
-      { id: 'fund-map', label: 'Fund Map', surface: 'investigate', sectionId: 'inv-fund-map', icon: GitBranch },
-      { id: 'evidence-vault', label: 'Evidence Vault', surface: 'investigate', sectionId: 'inv-evidence', icon: FileText },
+      { id: 'case-observatory', label: 'Case Observatory', surface: 'investigate', icon: FolderKanban },
+      { id: 'investigation-room', label: 'Investigation Room', surface: 'investigate', icon: FileSearch },
+      { id: 'fund-map', label: 'Fund Map', surface: 'investigate', icon: GitBranch },
+      { id: 'evidence-vault', label: 'Evidence Vault', surface: 'investigate', icon: FileText },
     ],
   },
   {
@@ -86,10 +86,8 @@ const SIDEBAR_GROUPS: Array<{ title: string; items: NavSubItem[] }> = [
   {
     title: 'MANAGE',
     items: [
-      { id: 'shift-reports', label: 'Shift Reports', surface: 'admin', sectionId: 'admin-audit', icon: FileText },
-      { id: 'policy-rules', label: 'Policy & Rules', surface: 'admin', sectionId: 'admin-policy', icon: SlidersHorizontal },
-      { id: 'tenants-access', label: 'Tenants & Access', surface: 'admin', sectionId: 'admin-tenants', icon: Users },
-      { id: 'system-health', label: 'System Health', surface: 'admin', sectionId: 'admin-health', icon: Activity },
+      { id: 'shift-reports', label: 'Shift Intelligence', surface: 'admin', sectionId: 'admin-audit', icon: FileText },
+      { id: 'admin-console', label: 'Admin & Operations', surface: 'admin', sectionId: 'admin-top', icon: SlidersHorizontal },
     ],
   },
 ];
@@ -573,7 +571,7 @@ export default function App() {
             ? 'investigation-room'
             : res.targetSurface === 'respond'
               ? 'action-desk'
-              : 'policy-rules'
+              : 'admin-console'
       );
     }
     return {
@@ -1180,7 +1178,18 @@ export default function App() {
                     snapshot={snapshot}
                     activeCase={activeCase}
                     fundGraph={fundGraph}
+                    view={
+                      activeNavItemId === 'case-observatory' ||
+                      activeNavItemId === 'fund-map' ||
+                      activeNavItemId === 'evidence-vault'
+                        ? activeNavItemId
+                        : 'investigation-room'
+                    }
                     onSelectCase={(cid) => void handleSelectCase(cid)}
+                    onOpenInvestigationRoom={(cid) => {
+                      void handleSelectCase(cid);
+                      navigateTo('investigate', 'investigation-room');
+                    }}
                     onRunInvestigation={handleRunInvestigation}
                     onTransitionCase={handleTransitionCase}
                     onUploadDocument={handleUploadDocument}
@@ -1192,6 +1201,7 @@ export default function App() {
 
                 {activeSurface === 'respond' && (
                   <RespondSurface
+                    view={activeNavItemId === 'customer-assurance' ? 'customer-assurance' : 'action-desk'}
                     snapshot={snapshot}
                     activeCase={activeCase}
                     actors={actors}
@@ -1207,6 +1217,7 @@ export default function App() {
 
                 {activeSurface === 'admin' && (
                   <AdminSurface
+                    view={activeNavItemId === 'shift-reports' ? 'shift-reports' : 'admin-console'}
                     snapshot={snapshot}
                     actors={actors}
                     onSwitchActor={handleSwitchActor}

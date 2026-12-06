@@ -17,6 +17,7 @@ import type {
 import { formatINR } from '../domain/types';
 
 interface AdminSurfaceProps {
+  view?: 'shift-reports' | 'admin-console';
   snapshot: WorkspaceSnapshot;
   actors: ActorContext[];
   onSwitchActor: (actorId: string) => void;
@@ -28,6 +29,7 @@ export function AdminSurface({
   actors,
   onSwitchActor,
   onUpdatePolicy,
+  view = 'admin-console',
 }: AdminSurfaceProps) {
   const [thresholdRupees, setThresholdRupees] = useState(
     String(Math.round(Number(snapshot.policy.outflowThresholdPaise) / 100))
@@ -83,8 +85,43 @@ export function AdminSurface({
     }
   };
 
+  const shiftMetrics = [
+    { label: 'Transactions scored', value: snapshot.transactions.length + snapshot.partnerFeedTransactions.length },
+    { label: 'Alerts triggered', value: snapshot.alerts.length },
+    { label: 'Cases opened', value: snapshot.cases.length },
+    { label: 'Action proposals', value: snapshot.actions.length },
+    { label: 'Actions approved / executed', value: snapshot.actions.filter((a) => a.status === 'APPROVED' || a.status === 'REQUESTED' || a.status === 'ACKNOWLEDGED').length },
+    { label: 'Audit records', value: snapshot.auditLogs.length },
+  ];
+
   return (
-    <div className="space-y-6">
+    <div id="admin-top" className="space-y-6">
+      <header>
+        <div className="text-[11px] font-mono font-semibold tracking-wide text-[#1769E0]">
+          {view === 'shift-reports' ? 'MANAGE · 11' : 'MANAGE · 12'}
+        </div>
+        <h1 className="font-display text-xl font-bold text-[#102B50] mt-0.5">
+          {view === 'shift-reports' ? 'Shift Intelligence & Reports' : 'Admin & Operations Console'}
+        </h1>
+        <p className="text-xs text-[#64748B] mt-1 max-w-2xl">
+          {view === 'shift-reports'
+            ? 'Counts come straight from the current workspace snapshot and the hash-chained audit log. Export the report for hand-over.'
+            : 'Tenant isolation, rule policy, the AI kill switch and system health for your authorized scope.'}
+        </p>
+      </header>
+
+      {view === 'shift-reports' && (
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3" data-testid="shift-metrics">
+          {shiftMetrics.map((m) => (
+            <div key={m.label} className="vyze-card p-4">
+              <div className="text-[11px] text-[#64748B]">{m.label}</div>
+              <div className="mt-1 font-display text-lg font-bold tabular-nums text-[#102B50]">{m.value}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {view === 'admin-console' && (<>
       {/* Role & Tenant Isolation Console */}
       <section id="admin-tenants" className="vyze-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -323,7 +360,10 @@ export function AdminSurface({
         </section>
       </div>
 
+      </>)}
+
       {/* Immutable Hash-Chained Audit Vault & Export */}
+      {view === 'shift-reports' && (
       <section id="admin-audit" className="vyze-card overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E6ECF5] flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -394,6 +434,7 @@ export function AdminSurface({
           </table>
         </div>
       </section>
+      )}
     </div>
   );
 }

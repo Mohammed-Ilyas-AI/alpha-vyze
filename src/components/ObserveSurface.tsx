@@ -11,6 +11,7 @@ import type {
 } from '../domain/types';
 import { CommandMetricCards } from './CommandMetricCards';
 import { DashboardCharts } from './DashboardCharts';
+import { AlertQueuePage } from './AlertQueuePage';
 import { LiveTransactionFeed, type FeedEventItem } from './LiveTransactionFeed';
 import { MultiBankMap } from './MultiBankMap';
 import {
@@ -183,6 +184,10 @@ export function ObserveSurface({
     }
   };
 
+  if (activeNavItemId === 'alerts-events') {
+    return <AlertQueuePage snapshot={snapshot} onOpenCase={(cid) => onOpenCase(cid)} />;
+  }
+
   // Dedicated Transactions sub-route (Transaction rows & filters belong ONLY here, never on Command Center)
   if (activeNavItemId === 'transactions') {
     const handleSelectFeedItem = (item: FeedEventItem) => {
@@ -193,7 +198,7 @@ export function ObserveSurface({
       <div id="observe-transactions" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-semibold text-[#102B50]">Transactions</h1>
+            <h1 className="text-lg font-semibold text-[#102B50]">Transaction Explorer</h1>
             <p className="text-xs text-[#64748B]">
               Scoped institutional transaction ledger and security telemetry ({snapshot.actor.bankName}).
             </p>

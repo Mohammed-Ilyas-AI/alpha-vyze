@@ -883,16 +883,16 @@ export function VoiceCommandDock({
         aria-expanded={commandDrawerOpen}
         aria-controls="vyze-voice-panel"
         aria-label={commandDrawerOpen ? 'Close VYZE assistant' : 'Open VYZE assistant'}
-        className={`fixed z-40 bottom-4 right-4 sm:bottom-6 sm:right-6 w-14 h-14 rounded-full p-[2px] bg-gradient-to-br ${orbTone} shadow-[0_10px_40px_rgba(23,105,224,0.45)] transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#38E1FF] ${
+        className={`fixed z-40 bottom-4 right-4 sm:bottom-6 sm:right-6 w-14 h-14 rounded-full p-[2px] bg-gradient-to-br ${orbTone} shadow-[0_10px_32px_rgba(23,105,224,0.35)] transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1769E0] ${
           commandDrawerOpen ? 'max-sm:hidden' : ''
         }`}
       >
-        <span className="relative w-full h-full rounded-full bg-[#06101F] inline-flex items-center justify-center overflow-hidden">
+        <span className="relative w-full h-full rounded-full bg-white inline-flex items-center justify-center overflow-hidden">
           <span className={`vyze-orb-core absolute inset-1.5 rounded-full bg-gradient-to-br ${orbTone} ${isActive ? 'vyze-orb-live' : ''}`} />
           <AudioLines className="relative w-5 h-5 text-white drop-shadow" aria-hidden="true" />
         </span>
         {(isActive || proactiveAnnouncement) && (
-          <span className="vyze-orb-ring absolute -inset-1 rounded-full border-2 border-[#38E1FF]/70" aria-hidden="true" />
+          <span className="vyze-orb-ring absolute -inset-1 rounded-full border-2 border-[#1769E0]/50" aria-hidden="true" />
         )}
       </button>
 
@@ -901,15 +901,15 @@ export function VoiceCommandDock({
         id="vyze-voice-panel"
         aria-label="VYZE AI assistant"
         aria-hidden={!commandDrawerOpen}
-        className={`fixed z-50 inset-x-2 bottom-2 top-auto max-h-[78vh] sm:inset-x-auto sm:right-6 sm:bottom-24 sm:w-[384px] sm:max-h-[min(640px,calc(100vh-140px))] flex flex-col rounded-2xl border border-[#1B3A5C] bg-[#06101F]/95 backdrop-blur-md text-[#E6F6FF] shadow-[0_24px_80px_rgba(2,8,20,0.6)] transition-all duration-300 ${
+        className={`fixed z-50 inset-x-2 bottom-2 top-auto max-h-[78vh] sm:inset-x-auto sm:right-6 sm:bottom-24 sm:w-[384px] sm:max-h-[min(640px,calc(100vh-140px))] flex flex-col rounded-2xl border border-[#E2EAF4] bg-white/95 backdrop-blur-md text-[#102B50] shadow-[0_24px_80px_rgba(16,43,80,0.18)] transition-all duration-300 ${
           commandDrawerOpen ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-4 pointer-events-none invisible'
         }`}
       >
         {/* Header: orb + identity + status */}
-        <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b border-[#12304A]">
+        <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b border-[#E2EAF4]">
           <span className="relative w-11 h-11 shrink-0">
-            <span className={`absolute inset-0 rounded-full bg-gradient-to-br ${orbTone} ${isActive ? 'vyze-orb-live' : ''} shadow-[0_0_24px_rgba(56,225,255,0.45)]`} />
-            <span className="absolute inset-[3px] rounded-full bg-[#06101F]/40" />
+            <span className={`absolute inset-0 rounded-full bg-gradient-to-br ${orbTone} ${isActive ? 'vyze-orb-live' : ''} shadow-[0_0_18px_rgba(23,105,224,0.30)]`} />
+            <span className="absolute inset-[3px] rounded-full bg-white/25" />
             <AudioLines className="absolute inset-0 m-auto w-5 h-5 text-white" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
@@ -917,18 +917,18 @@ export function VoiceCommandDock({
               <span className="text-sm font-semibold">VYZE</span>
               <span
                 data-testid="voice-status-badge"
-                className="font-mono text-[9.5px] font-medium px-1.5 py-0.5 rounded-full border border-[#1E4A6E] bg-[#0A1A2E] text-[#7AF3FF]"
+                className="font-mono text-[9.5px] font-medium px-1.5 py-0.5 rounded-full border border-[#D4E3FA] bg-[#EFF5FF] text-[#1769E0]"
               >
                 {status}
               </span>
             </div>
-            <p className="text-[11.5px] text-[#8FB3D1] truncate" aria-live="polite">{statusLine}</p>
+            <p className="text-[11.5px] text-[#64748B] truncate" aria-live="polite">{statusLine}</p>
           </div>
           <button
             type="button"
             onClick={() => setCommandDrawerOpen(false)}
             aria-label="Close VYZE assistant"
-            className="p-1.5 rounded-lg text-[#8FB3D1] hover:text-white hover:bg-[#0A1A2E]"
+            className="p-1.5 rounded-lg text-[#64748B] hover:text-[#102B50] hover:bg-[#F4F7FC]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -937,7 +937,7 @@ export function VoiceCommandDock({
         {diagnosticLabel && (
           <div
             data-testid="voice-diagnostic-badge"
-            className="mx-4 mt-3 inline-flex items-center gap-1.5 font-mono text-[10.5px] px-2 py-1 rounded-lg bg-[#E53945]/15 text-[#FF8A95] border border-[#E53945]/40"
+            className="mx-4 mt-3 inline-flex items-center gap-1.5 font-mono text-[10.5px] px-2 py-1 rounded-lg bg-[#FDECEE] text-[#B4232F] border border-[#F7C6CB]"
           >
             <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             {diagnosticLabel}
@@ -947,7 +947,7 @@ export function VoiceCommandDock({
         {voiceStatus?.textModelNote?.fellBack && (
           <div
             data-testid="voice-model-fallback-note"
-            className="mx-4 mt-3 font-mono text-[10.5px] px-2 py-1 rounded-lg bg-[#FBBF24]/10 text-[#FCD34D] border border-[#FBBF24]/30"
+            className="mx-4 mt-3 font-mono text-[10.5px] px-2 py-1 rounded-lg bg-[#FDF6E3] text-[#A16207] border border-[#F3DFA8]"
           >
             {voiceStatus.textModelNote.used === 'none'
               ? `${voiceStatus.textModelNote.primary} busy and fallbacks failed — using built-in rules`
@@ -963,11 +963,11 @@ export function VoiceCommandDock({
         {/* Conversation */}
         <div className="flex-1 min-h-[96px] overflow-y-auto px-4 py-3 space-y-2" data-testid="voice-caption-line">
           {inputCaption && (
-            <div className="ml-auto max-w-[85%] w-fit rounded-2xl rounded-br-md bg-[#1769E0] px-3 py-2 text-[12px] leading-snug">
+            <div className="ml-auto max-w-[85%] w-fit rounded-2xl rounded-br-md bg-[#1769E0] text-white px-3 py-2 text-[12px] leading-snug">
               {inputCaption}
             </div>
           )}
-          <div className="max-w-[92%] w-fit rounded-2xl rounded-bl-md bg-[#0A1A2E] border border-[#12304A] px-3 py-2 text-[12px] leading-snug text-[#D6ECFF]">
+          <div className="max-w-[92%] w-fit rounded-2xl rounded-bl-md bg-[#F4F7FC] border border-[#E2EAF4] px-3 py-2 text-[12px] leading-snug text-[#102B50]">
             {outputCaption}
           </div>
         </div>
@@ -980,7 +980,7 @@ export function VoiceCommandDock({
               type="button"
               disabled={busy}
               onClick={() => void submitTypedCommand(prompt)}
-              className="px-2.5 py-1 text-[11px] font-medium text-[#A9C8E2] hover:text-white bg-[#0A1A2E] hover:bg-[#12385A] border border-[#1B3A5C] rounded-full whitespace-nowrap transition-colors disabled:opacity-50"
+              className="px-2.5 py-1 text-[11px] font-medium text-[#1769E0] bg-[#EFF5FF] hover:bg-[#E1ECFF] border border-[#D4E3FA] rounded-full whitespace-nowrap transition-colors disabled:opacity-50"
             >
               {prompt}
             </button>
@@ -1001,21 +1001,21 @@ export function VoiceCommandDock({
             onChange={(e) => setCommandInput(e.target.value)}
             aria-label="Type a VYZE command"
             placeholder={language === 'ta' ? 'கட்டளை இடுங்கள்…' : 'Ask VYZE — "Trace funds", "Explain risk"…'}
-            className="flex-1 min-w-0 bg-[#0A1A2E] border border-[#1B3A5C] focus:border-[#38E1FF] rounded-xl px-3 py-2 text-xs text-white placeholder:text-[#5F82A3] focus:outline-none"
+            className="flex-1 min-w-0 bg-white border border-[#E2EAF4] focus:border-[#1769E0] rounded-xl px-3 py-2 text-xs text-[#102B50] placeholder:text-[#94A3B8] focus:outline-none"
           />
           <button
             type="submit"
             disabled={busy || !commandInput.trim()}
             aria-label="Send command"
-            className="p-2 rounded-xl bg-[#0EA5C6] hover:bg-[#38E1FF] text-[#021018] disabled:opacity-40"
+            className="p-2 rounded-xl bg-[#1769E0] hover:bg-[#1358BF] text-white disabled:opacity-40"
           >
             <Send className="w-4 h-4" aria-hidden="true" />
           </button>
         </form>
 
         {/* Controls */}
-        <div className="px-4 py-3 border-t border-[#12304A] flex items-center gap-2">
-          <div role="group" aria-label="Voice language selector" className="flex items-center p-0.5 bg-[#0A1A2E] border border-[#1B3A5C] rounded-lg">
+        <div className="px-4 py-3 border-t border-[#E2EAF4] flex items-center gap-2">
+          <div role="group" aria-label="Voice language selector" className="flex items-center p-0.5 bg-[#F4F7FC] border border-[#E2EAF4] rounded-lg">
             {(['en', 'ta'] as const).map((lng) => (
               <button
                 key={lng}
@@ -1023,7 +1023,7 @@ export function VoiceCommandDock({
                 onClick={() => onLanguageChange(lng)}
                 aria-pressed={language === lng}
                 className={`px-2 py-1 text-[11px] font-medium rounded-md ${
-                  language === lng ? 'bg-[#12385A] text-[#7AF3FF]' : 'text-[#8FB3D1] hover:text-white'
+                  language === lng ? 'bg-white text-[#1769E0] shadow-xs' : 'text-[#64748B] hover:text-[#102B50]'
                 }`}
               >
                 {lng === 'en' ? 'EN' : 'தமிழ்'}
@@ -1037,7 +1037,7 @@ export function VoiceCommandDock({
                 type="button"
                 onClick={handleToggleMute}
                 aria-label={status === 'MUTED' ? 'Unmute microphone' : 'Mute microphone'}
-                className="p-2 rounded-lg border border-[#1B3A5C] bg-[#0A1A2E] text-[#A9C8E2] hover:text-white"
+                className="p-2 rounded-lg border border-[#E2EAF4] bg-white text-[#475569] hover:text-[#102B50]"
               >
                 {status === 'MUTED' ? <VolumeX className="w-4 h-4" aria-hidden="true" /> : <Volume2 className="w-4 h-4" aria-hidden="true" />}
               </button>
@@ -1046,7 +1046,7 @@ export function VoiceCommandDock({
                 onClick={handleInterrupt}
                 disabled={status !== 'SPEAKING'}
                 aria-label="Interrupt voice response"
-                className="p-2 rounded-lg border border-[#1B3A5C] bg-[#0A1A2E] text-[#A9C8E2] hover:text-white disabled:opacity-40"
+                className="p-2 rounded-lg border border-[#E2EAF4] bg-white text-[#475569] hover:text-[#102B50] disabled:opacity-40"
               >
                 <Square className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -1058,7 +1058,7 @@ export function VoiceCommandDock({
             data-testid="arm-voice-button"
             aria-label={isSessionActive ? 'Disarm Voice' : 'Arm Voice'}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
-              isSessionActive ? 'bg-[#E53945] hover:bg-[#CC2E39] text-white' : 'bg-[#0EA5C6] hover:bg-[#38E1FF] text-[#021018]'
+              isSessionActive ? 'bg-[#E53945] hover:bg-[#CC2E39] text-white' : 'bg-[#1769E0] hover:bg-[#1358BF] text-white'
             }`}
           >
             {isSessionActive ? <MicOff className="w-4 h-4" aria-hidden="true" /> : <Mic className="w-4 h-4" aria-hidden="true" />}

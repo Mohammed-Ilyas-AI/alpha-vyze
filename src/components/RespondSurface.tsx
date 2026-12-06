@@ -19,6 +19,7 @@ import { formatINR } from '../domain/types';
 import { TruthChainRibbon } from './TruthChainRibbon';
 
 interface RespondSurfaceProps {
+  view?: 'action-desk' | 'customer-assurance';
   snapshot: WorkspaceSnapshot;
   activeCase: CaseRecord | null;
   actors: ActorContext[];
@@ -56,6 +57,7 @@ export function RespondSurface({
   onExecuteAction,
   onSendCustomerContact,
   onRecordCustomerReply,
+  view = 'action-desk',
 }: RespondSurfaceProps) {
   const [actionType, setActionType] = useState<ActionType>('HOLD_PAYMENT');
   const [targetTxnId, setTargetTxnId] = useState<string>('');
@@ -135,7 +137,20 @@ export function RespondSurface({
   };
 
   return (
-    <div id="resp-actions" className="space-y-6">
+    <div id="resp-actions" className="space-y-6" data-testid={view === 'action-desk' ? 'page-action-desk' : 'page-customer-assurance'}>
+      <header>
+        <div className="text-[11px] font-mono font-semibold tracking-wide text-[#1769E0]">
+          {view === 'action-desk' ? 'RESPOND · 09' : 'RESPOND · 10'}
+        </div>
+        <h1 className="font-display text-xl font-bold text-[#102B50] mt-0.5">
+          {view === 'action-desk' ? 'Action Desk' : 'Customer Assurance Desk'}
+        </h1>
+        <p className="text-xs text-[#64748B] mt-1 max-w-2xl">
+          {view === 'action-desk'
+            ? `Case ${activeCase.displayCode} · proposals are policy-evaluated, need a second person to approve, and only then go to the sandbox bank connector.`
+            : `Case ${activeCase.displayCode} · verify the customer through trusted sandbox channels. VYZE never asks for OTPs, PINs or passwords.`}
+        </p>
+      </header>
       <TruthChainRibbon stages={activeCase.truthChain} />
 
       {feedback && (
@@ -162,9 +177,9 @@ export function RespondSurface({
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT COLUMN (7 cols): Governed Action Desk */}
-        <div className="xl:col-span-7 space-y-5">
+      <div className="grid grid-cols-1 gap-5 items-start">
+        {/* Governed Action Desk */}
+        <div className={`space-y-5 ${view === 'action-desk' ? '' : 'hidden'}`}>
           {/* Propose Financial Action */}
           <section className="vyze-card p-5 space-y-4">
             <div>
@@ -460,7 +475,7 @@ export function RespondSurface({
         </div>
 
         {/* RIGHT COLUMN (5 cols): Customer Assurance Desk */}
-        <section id="resp-customer" className="xl:col-span-5 vyze-card overflow-hidden">
+        <section id="resp-customer" className={`vyze-card overflow-hidden ${view === 'customer-assurance' ? '' : 'hidden'}`}>
           <div className="px-5 py-4 border-b border-[#E6ECF5]">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold text-[#0F1E46]">
