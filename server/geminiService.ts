@@ -166,6 +166,31 @@ function getGenAIClient(): GoogleGenAI | null {
   return cachedClient;
 }
 
+/** Gemini Live is served only on the v1beta API; @google/genai 3.x defaults to v1 (404 on the Live socket). */
+let cachedLiveClient: GoogleGenAI | null = null;
+let cachedLiveClientKey = '';
+function getLiveGenAIClient(): GoogleGenAI | null {
+  const cfg = getGeminiRuntimeConfig();
+  if (!cfg.configured) return null;
+  const apiVersion = (process.env.GEMINI_LIVE_API_VERSION || 'v1beta').trim();
+  const key = `${cfg.apiKey}|${apiVersion}`;
+  if (!cachedLiveClient || cachedLiveClientKey !== key) {
+    cachedLiveClient = new GoogleGenAI({
+      apiKey: cfg.apiKey,
+      httpOptions: { apiVersion, headers: { 'User-Agent': 'alpha-vyze-command' } },
+    });
+    cachedLiveClientKey = key;
+  }
+  return cachedLiveClient;
+}
+
+const DEFAULT_LIVE_FALLBACKS = ['gemini-3.8-live', 'gemini-2.5-flash-native-audio-latest'];
+function getLiveModelCandidates(primary: string): string[] {
+  const env = (process.env.GEMINI_LIVE_FALLBACKS || '').split(',').map((m) => m.trim()).filter(Boolean);
+  const list = [primary, ...(env.length ? env : DEFAULT_LIVE_FALLBACKS)];
+  return list.filter((m, i) => list.indexOf(m) === i);
+}
+
 export function isGeminiConfigured(): boolean {
   return getGeminiRuntimeConfig().configured;
 }
@@ -1228,8 +1253,9 @@ export function attachGeminiLiveProxy(
       });
     }
     const { systemPrompt, aiKillSwitch } = await getContextPrompt(actor, language, focusCaseId, ticket.sessionId);
-    const ai = getGenAIClient();
+    const ai = getLiveGenAIClient();
     const cfg = getGeminiRuntimeConfig();
+    let activeLiveModel = cfg.liveModel;
 
     if (aiKillSwitch) {
       if (clientWs.readyState === WebSocket.OPEN) {
@@ -1354,8 +1380,14 @@ export function attachGeminiLiveProxy(
     });
 
     try {
-      const session = await ai.live.connect({
-        model: cfg.liveModel,
+      let session: Awaited<ReturnType<typeof ai.live.connect>> | null = null;
+      let lastConnectErr: unknown = null;
+      for (const candidate of getLiveModelCandidates(cfg.liveModel)) {
+      if (clientClosed) return;
+      const attempt = { connecting: true, abandoned: false };
+      try {
+      session = await ai.live.connect({
+        model: candidate,
         config: {
           responseModalities: [Modality.AUDIO],
           speechConfig: {
@@ -1375,6 +1407,7 @@ export function attachGeminiLiveProxy(
             // Wait for setupComplete before reporting READY so invalid key/model never fakes READY
           },
           onmessage: (message: LiveServerMessage) => {
+            if (attempt.abandoned) return;
             if (clientClosed || clientWs.readyState !== WebSocket.OPEN) return;
 
             if (message.setupComplete && !setupConfirmed) {
@@ -1383,8 +1416,11 @@ export function attachGeminiLiveProxy(
               safeSend({
                 type: 'status',
                 status: 'READY',
-                model: cfg.liveModel,
-                message: `Gemini Live (${cfg.liveModel}) armed and ready.`,
+                model: activeLiveModel,
+                message:
+                  activeLiveModel === cfg.liveModel
+                    ? `Gemini Live (${activeLiveModel}) armed and ready.`
+                    : `${cfg.liveModel} is unavailable or in high demand — Gemini Live armed on ${activeLiveModel}.`,
               });
             }
 
@@ -1469,6 +1505,7 @@ export function attachGeminiLiveProxy(
             }
           },
           onerror: (err: unknown) => {
+            if (attempt.abandoned || attempt.connecting) return;
             console.error('[Gemini Live] session error:', err);
             const reason = err instanceof Error ? err.message : 'Upstream Gemini Live error';
             safeSend({
@@ -1479,6 +1516,7 @@ export function attachGeminiLiveProxy(
             });
           },
           onclose: (closeEv: { code?: number; reason?: string }) => {
+            if (attempt.abandoned || attempt.connecting) return;
             clearSetupTimer();
             liveSession = null;
             if (clientClosed) return;
@@ -1489,7 +1527,7 @@ export function attachGeminiLiveProxy(
                 type: 'status',
                 status: 'DEGRADED_TEXT_ONLY',
                 errorCode: 'CONNECTION_ERROR',
-                message: `Gemini Live rejected session for ${cfg.liveModel}: ${reason}. Switched to text-only command mode.`,
+                message: `Gemini Live rejected session for ${activeLiveModel}: ${reason}. Switched to text-only command mode.`,
               });
             } else {
               safeSend({
@@ -1504,6 +1542,16 @@ export function attachGeminiLiveProxy(
           },
         },
       });
+      attempt.connecting = false;
+      activeLiveModel = candidate;
+      break;
+      } catch (connectErr) {
+        attempt.abandoned = true;
+        lastConnectErr = connectErr;
+        console.warn(`[Gemini Live] ${candidate} failed to connect, trying next model:`, connectErr instanceof Error ? connectErr.message : connectErr);
+      }
+      }
+      if (!session) throw lastConnectErr ?? new Error('No Gemini Live model accepted the session');
 
       if (clientClosed) {
         session.close();
@@ -1523,7 +1571,7 @@ export function attachGeminiLiveProxy(
             type: 'status',
             status: 'DEGRADED_TEXT_ONLY',
             errorCode: 'SETUP_TIMEOUT',
-            message: `Gemini Live (${cfg.liveModel}) did not confirm session setup within ${timeoutMs}ms. Switched to text-only command mode.`,
+            message: `Gemini Live (${activeLiveModel}) did not confirm session setup within ${timeoutMs}ms. Switched to text-only command mode.`,
           });
           clientClosed = true;
           closeUpstream();
@@ -1539,7 +1587,7 @@ export function attachGeminiLiveProxy(
         type: 'status',
         status: 'DEGRADED_TEXT_ONLY',
         errorCode: 'CONNECTION_ERROR',
-        message: `Gemini Live connection error (${cfg.liveModel}): ${reason}. Text commands remain operational.`,
+        message: `Gemini Live connection error (tried ${getLiveModelCandidates(cfg.liveModel).join(', ')}): ${reason}. Text commands remain operational.`,
       });
       if (clientWs.readyState === WebSocket.OPEN) {
         clientWs.close(1011, 'Gemini Live unavailable');
