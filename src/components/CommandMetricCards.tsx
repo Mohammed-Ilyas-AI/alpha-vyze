@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import { ArrowLeftRight, Building2, FolderKanban, ShieldAlert, Zap } from 'lucide-react';
 import type { BankScope, Severity, WorkspaceSnapshot } from '../domain/types';
 import { formatCompactINR, paiseBigInt } from '../domain/types';
-import { networkAt } from '../domain/syntheticNetwork';
+import { bankColorOf, networkAt } from '../domain/syntheticNetwork';
 
 interface CommandMetricCardsProps {
   snapshot: WorkspaceSnapshot;
@@ -155,6 +156,33 @@ export function Shimmer({ w = 'w-24', h = 'h-6' }: { w?: string; h?: string }) {
   );
 }
 
+
+/** Hover tooltip rendered in a portal so card overflow and transforms never clip it. */
+export function Tip({ label, children, className = '' }: { label: ReactNode; children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const show = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setPos({ x: r.left + r.width / 2, y: r.top });
+  };
+  return (
+    <span ref={ref} className={className} onMouseEnter={show} onMouseLeave={() => setPos(null)} onFocus={show} onBlur={() => setPos(null)}>
+      {children}
+      {pos &&
+        createPortal(
+          <div
+            role="tooltip"
+            className="pointer-events-none fixed z-[1000] -translate-x-1/2 -translate-y-full rounded-lg border border-[#E2EAF4] bg-white/95 px-2.5 py-1.5 text-[11px] leading-snug text-[#102B50] shadow-[0_10px_28px_-12px_rgba(16,43,80,0.45)] backdrop-blur"
+            style={{ left: Math.min(window.innerWidth - 120, Math.max(120, pos.x)), top: pos.y - 6, maxWidth: 260 }}
+          >
+            {label}
+          </div>,
+          document.body
+        )}
+    </span>
+  );
+}
+
 export const fmt = (n: number) => Math.round(n).toLocaleString('en-IN');
 
 /** Five Command Center KPIs, each with its own loader and motion. */
@@ -197,6 +225,8 @@ export function CommandMetricCards({ snapshot, onSelectBankScope }: CommandMetri
   const deltaToday = net.totalYesterdaySameTime ? ((net.totalToday - net.totalYesterdaySameTime) / net.totalYesterdaySameTime) * 100 : 0;
   const sevTotal = Math.max(1, snapshot.alerts.length);
   const invRatio = openCases.length ? investigating / openCases.length : 0;
+  const actionPending = openCases.filter((c) => c.status === 'ACTION_PENDING').length;
+  const pendRatio = openCases.length ? actionPending / openCases.length : 0;
   const R = 15;
   const C = 2 * Math.PI * R;
 
@@ -265,15 +295,32 @@ export function CommandMetricCards({ snapshot, onSelectBankScope }: CommandMetri
               Critical {sevCounts.CRITICAL} · High {sevCounts.HIGH} · <span className="text-[#A16207]">{fmt(net.anomaliesToday)} net anomalies (synthetic)</span>
             </div>
           </div>
-          <div className="flex h-[34px] items-end gap-1 shrink-0" aria-hidden="true">
-            {SEV.map(({ s, c }, i) => (
-              <span key={s} className="relative w-2.5 overflow-hidden rounded-t bg-[#F1F5F9]" style={{ height: 34 }} title={`${s}: ${sevCounts[s]}`}>
-                <span
-                  className="vz-anim absolute bottom-0 left-0 right-0 rounded-t transition-[height] duration-700"
-                  style={{ height: b2 ? `${Math.max(8, (sevCounts[s] / sevTotal) * 100)}%` : '0%', background: sevCounts[s] ? c : '#CBD5E1', transitionDelay: `${i * 90}ms` }}
-                />
-              </span>
-            ))}
+          <div className="flex h-[38px] items-end gap-1.5 shrink-0">
+            {SEV.map(({ s, c, l }, i) => {
+              const list = snapshot.alerts.filter((a) => a.severity === s);
+              return (
+                <Tip
+                  key={s}
+                  className="flex flex-col items-center gap-0.5"
+                  label={
+                    <span>
+                      <b style={{ color: c }}>{l}</b> · {sevCounts[s]} alert{sevCounts[s] === 1 ? '' : 's'}
+                      {list.slice(0, 4).map((a) => (
+                        <span key={a.id} className="block font-mono text-[10px] text-[#64748B]">{a.id} · {a.maskedAccount}</span>
+                      ))}
+                    </span>
+                  }
+                >
+                  <span className="font-mono text-[9px] leading-none text-[#64748B]">{sevCounts[s]}</span>
+                  <span className="relative w-3 overflow-hidden rounded-t bg-[#F1F5F9]" style={{ height: 26 }}>
+                    <span
+                      className="vz-anim absolute bottom-0 left-0 right-0 rounded-t transition-[height] duration-700"
+                      style={{ height: b2 ? `${Math.max(8, (sevCounts[s] / sevTotal) * 100)}%` : '0%', background: sevCounts[s] ? c : '#CBD5E1', transitionDelay: `${i * 90}ms` }}
+                    />
+                  </span>
+                </Tip>
+              );
+            })}
           </div>
         </div>
       </Shell>
@@ -298,30 +345,53 @@ export function CommandMetricCards({ snapshot, onSelectBankScope }: CommandMetri
               <Shimmer w="w-12" />
             )}
             <div className="mt-1 flex gap-1 font-mono text-[10px]">
-              <span className="rounded bg-[#FDECEE] px-1 text-[#C62835]">P0 {prio.P0}</span>
-              <span className="rounded bg-[#FFF4E5] px-1 text-[#B45309]">P1 {prio.P1}</span>
-              <span className="rounded bg-[#EFF5FF] px-1 text-[#1769E0]">P2 {prio.P2}</span>
+              {(
+                [
+                  ['P0', 'CRITICAL', 'bg-[#FDECEE] text-[#C62835]'],
+                  ['P1', 'HIGH', 'bg-[#FFF4E5] text-[#B45309]'],
+                  ['P2', 'OTHER', 'bg-[#EFF5FF] text-[#1769E0]'],
+                ] as const
+              ).map(([p, sev, cls]) => {
+                const list = openCases.filter((c) => (sev === 'OTHER' ? c.severity !== 'CRITICAL' && c.severity !== 'HIGH' : c.severity === sev));
+                return (
+                  <Tip
+                    key={p}
+                    label={
+                      <span>
+                        <b>{p}</b> · {list.length} open case{list.length === 1 ? '' : 's'}
+                        {list.slice(0, 5).map((c) => (
+                          <span key={c.id} className="block font-mono text-[10px] text-[#64748B]">{c.displayCode} · {c.maskedAccount} · {c.status.replace(/_/g, ' ').toLowerCase()}</span>
+                        ))}
+                      </span>
+                    }
+                  >
+                    <span className={`rounded px-1 ${cls}`}>{p} {prio[p]}</span>
+                  </Tip>
+                );
+              })}
             </div>
           </div>
-          <svg viewBox="0 0 40 40" className="h-[38px] w-[38px] -rotate-90 shrink-0" aria-label={`${investigating} of ${openCases.length} investigating`}>
-            <circle cx="20" cy="20" r={R} fill="none" stroke="#EEE9FB" strokeWidth="5" />
-            {b3 ? (
-              <circle
-                cx="20"
-                cy="20"
-                r={R}
-                fill="none"
-                stroke="#8064D8"
-                strokeWidth="5"
-                strokeLinecap="round"
-                strokeDasharray={C}
-                strokeDashoffset={C * (1 - invRatio)}
-                style={{ transition: 'stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1)' }}
-              />
-            ) : (
-              <circle cx="20" cy="20" r={R} fill="none" stroke="#8064D8" strokeWidth="5" strokeDasharray={`${C * 0.25} ${C}`} className="vz-anim origin-center" style={{ animation: 'vz-sweep .9s linear infinite', transformBox: 'fill-box' }} />
-            )}
-          </svg>
+          <Tip
+            className="shrink-0"
+            label={
+              <span>
+                <b className="text-[#8064D8]">{investigating}</b> investigating · <b className="text-[#D97706]">{actionPending}</b> action pending
+                <span className="block text-[10px] text-[#64748B]">Exposure {formatCompactINR(exposure)}</span>
+              </span>
+            }
+          >
+            <svg viewBox="0 0 40 40" className="h-[40px] w-[40px] -rotate-90" aria-label={`${investigating} investigating, ${actionPending} action pending`}>
+              <circle cx="20" cy="20" r={R} fill="none" stroke="#EEE9FB" strokeWidth="5" />
+              {b3 ? (
+                <>
+                  <circle cx="20" cy="20" r={R} fill="none" stroke="#8064D8" strokeWidth="5" strokeDasharray={`${C * invRatio} ${C}`} style={{ transition: 'stroke-dasharray 1s cubic-bezier(.2,.8,.2,1)' }} />
+                  <circle cx="20" cy="20" r={R} fill="none" stroke="#E5A12B" strokeWidth="5" strokeDasharray={`${C * pendRatio} ${C}`} strokeDashoffset={-C * invRatio} style={{ transition: 'stroke-dasharray 1s cubic-bezier(.2,.8,.2,1)' }} />
+                </>
+              ) : (
+                <circle cx="20" cy="20" r={R} fill="none" stroke="#8064D8" strokeWidth="5" strokeDasharray={`${C * 0.25} ${C}`} className="vz-anim origin-center" style={{ animation: 'vz-sweep .9s linear infinite', transformBox: 'fill-box' }} />
+              )}
+            </svg>
+          </Tip>
         </div>
       </Shell>
 
@@ -349,19 +419,40 @@ export function CommandMetricCards({ snapshot, onSelectBankScope }: CommandMetri
             )}
             <div className="mt-1 text-[10.5px] text-[#64748B] truncate">{awaitingApproval} need 4-eyes · {approved} approved · {receipts} receipts</div>
           </div>
-          <div className="flex w-[64px] flex-col gap-1 shrink-0" aria-hidden="true">
-            {[
-              ['#E5A12B', awaitingApproval],
-              ['#10A66A', approved],
-              ['#1769E0', receipts],
-            ].map(([c, n], i) => (
-              <span key={i} className="h-1.5 overflow-hidden rounded-full bg-[#F1F5F9]">
-                <span
-                  className="vz-anim block h-full origin-left rounded-full"
-                  style={{ width: `${Math.max(6, ((n as number) / Math.max(1, pending + receipts)) * 100)}%`, background: c as string, animation: b4 ? `vz-grow .8s ${i * 0.12}s ease-out both` : undefined, transform: b4 ? undefined : 'scaleX(0)' }}
-                />
-              </span>
-            ))}
+          <div className="flex w-[72px] flex-col gap-1.5 shrink-0">
+            {(
+              [
+                ['#E5A12B', awaitingApproval, 'Awaiting 4-eyes approval', ['APPROVAL_REQUIRED', 'PROPOSED', 'POLICY_EVALUATED']],
+                ['#10A66A', approved, 'Approved, ready to dispatch', ['APPROVED', 'AUTO_PERMITTED']],
+                ['#1769E0', receipts, 'Sent to bank / receipts', ['ACKNOWLEDGED', 'REQUESTED']],
+              ] as const
+            ).map(([c, n, l, sts], i) => {
+              const list = snapshot.actions.filter((a) => (sts as readonly string[]).includes(a.status));
+              return (
+                <Tip
+                  key={l}
+                  className="block"
+                  label={
+                    <span>
+                      <b style={{ color: c }}>{l}</b> · {n}
+                      {list.slice(0, 5).map((a) => (
+                        <span key={a.id} className="block font-mono text-[10px] text-[#64748B]">
+                          {a.id} · {a.actionType.replace(/_/g, ' ').toLowerCase()} · {snapshot.cases.find((k) => k.id === a.caseId)?.displayCode ?? a.caseId} · {a.targetAccountMasked}
+                        </span>
+                      ))}
+                      {list.length === 0 && <span className="block text-[10px] text-[#64748B]">None right now</span>}
+                    </span>
+                  }
+                >
+                  <span className="block h-2 overflow-hidden rounded-full bg-[#F1F5F9]">
+                    <span
+                      className="vz-anim block h-full origin-left rounded-full"
+                      style={{ width: `${Math.max(6, (n / Math.max(1, pending + receipts)) * 100)}%`, background: c, animation: b4 ? `vz-grow .8s ${i * 0.12}s ease-out both` : undefined, transform: b4 ? undefined : 'scaleX(0)' }}
+                    />
+                  </span>
+                </Tip>
+              );
+            })}
           </div>
         </div>
       </Shell>
@@ -394,26 +485,34 @@ export function CommandMetricCards({ snapshot, onSelectBankScope }: CommandMetri
               {banks.map((b) => (
                 <span key={b.id} title={`${b.name} · ${b.transactionCount} scored · ${b.flaggedCount} flagged`} className="inline-flex items-center gap-1 text-[10.5px] text-[#334155]">
                   <span className="relative inline-flex h-1.5 w-1.5">
-                    <span className="absolute inset-0 animate-ping rounded-full bg-[#10A66A] opacity-60" />
-                    <span className="relative h-1.5 w-1.5 rounded-full bg-[#10A66A]" />
+                    <span className="absolute inset-0 animate-ping rounded-full opacity-60" style={{ background: bankColorOf(b.id) }} />
+                    <span className="relative h-1.5 w-1.5 rounded-full" style={{ background: bankColorOf(b.id) }} />
                   </span>
                   {b.shortName}
                 </span>
               ))}
             </div>
           </div>
-          <svg viewBox="0 0 120 34" className="h-[34px] w-[96px] shrink-0" aria-hidden="true">
-            <path
-              d="M0,20 L18,20 L23,20 L27,8 L31,30 L35,14 L39,20 L60,20 L65,20 L69,6 L73,30 L77,15 L81,20 L120,20"
-              fill="none"
-              stroke="#10A66A"
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              className="vz-anim"
-              style={{ strokeDasharray: '60 180', animation: b5 ? 'vz-ecg 2.2s linear infinite' : undefined, opacity: b5 ? 1 : 0.25 }}
-            />
-            <path d="M0,20 L120,20" stroke="#D1FAE5" strokeWidth="1" />
+          <svg viewBox="0 0 120 36" className="h-[36px] w-[96px] shrink-0" aria-hidden="true">
+            {banks.slice(0, 3).map((b, i) => {
+              const y = banks.length === 1 ? 18 : 6 + i * 12;
+              const amp = banks.length === 1 ? 10 : 5;
+              return (
+                <g key={b.id}>
+                  <path d={`M0,${y} L120,${y}`} stroke={bankColorOf(b.id)} strokeOpacity="0.18" strokeWidth="1" />
+                  <path
+                    d={`M0,${y} L20,${y} L24,${y - amp} L28,${y + amp} L32,${y} L62,${y} L66,${y - amp} L70,${y + amp} L74,${y} L120,${y}`}
+                    fill="none"
+                    stroke={bankColorOf(b.id)}
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    className="vz-anim"
+                    style={{ strokeDasharray: '60 180', animation: b5 ? `vz-ecg ${2 + i * 0.35}s linear ${i * 0.4}s infinite` : undefined, opacity: b5 ? 1 : 0.25 }}
+                  />
+                </g>
+              );
+            })}
           </svg>
         </div>
       </Shell>

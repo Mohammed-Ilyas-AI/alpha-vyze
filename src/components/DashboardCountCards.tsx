@@ -126,7 +126,7 @@ function SeverityPyramid({ counts, booted }: { counts: Record<Severity, number>;
   const layerH = H / 4;
   return (
     <div className="relative shrink-0" onMouseLeave={() => setHover(null)}>
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-[50px] w-[72px]" role="img" aria-label="Alerts by severity pyramid">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-[60px] w-[88px]" role="img" aria-label="Alerts by severity pyramid">
         {SEV_LAYERS.map((L, i) => {
           const topHalf = (i / 4) * (W / 2 - 6);
           const botHalf = ((i + 1) / 4) * (W / 2 - 6);
@@ -163,7 +163,7 @@ function RailPie({ rails, total, booted }: { rails: Array<[string, number]>; tot
   let acc = 0;
   return (
     <div className="relative shrink-0" onMouseLeave={() => setHover(null)}>
-      <svg viewBox="0 0 50 50" className="h-[50px] w-[50px]" role="img" aria-label="Channel mix">
+      <svg viewBox="0 0 50 50" className="h-[60px] w-[60px]" role="img" aria-label="Channel mix">
         {rails.map(([r, n], i) => {
           const a0 = (acc / Math.max(1, total)) * Math.PI * 2 - Math.PI / 2;
           acc += n;
@@ -256,7 +256,14 @@ export function DashboardCountCards({ snapshot }: { snapshot: WorkspaceSnapshot 
     [txs]
   );
   const holds = triggers.filter((t) => t.riskDisposition === 'HOLD_RECOMMENDED').length;
-  const flaggedTotal = txs.filter((t) => t.riskDisposition !== 'ALLOW').length;
+  // Live trigger count = alerts whose case is still open: rises on a new trigger, falls when a case closes.
+  const openAlerts = snapshot.alerts.filter((a) => {
+    const c = snapshot.cases.find((k) => k.id === a.caseId);
+    return !c || (c.status !== 'CLOSED' && c.status !== 'RESOLVED');
+  });
+  const flaggedTotal = openAlerts.length;
+  const alertForTx = (t: { tenantId: string; accountId: string }) =>
+    snapshot.alerts.find((a) => a.tenantId === t.tenantId && a.accountId === t.accountId)?.id;
 
   const b1 = useBoot(500);
   const b2 = useBoot(650);
@@ -329,13 +336,14 @@ export function DashboardCountCards({ snapshot }: { snapshot: WorkspaceSnapshot 
         icon={<Icon bg="#FDECEE" fg="#E53945"><Siren className="vz-anim h-4 w-4" style={{ animation: flaggedTotal ? 'vz-bolt 2.4s infinite' : undefined }} aria-hidden="true" /></Icon>}
         tag={<span className="font-mono text-[18px] font-semibold leading-none tabular-nums text-[#102B50]">{b5 ? fmt(v5) : ''}</span>}
       >
-        <div className="relative h-[38px] overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_20%,black_80%,transparent)]" aria-label={`${flaggedTotal} flagged transactions, ${holds} holds in the latest ${triggers.length}`}>
+        <div className="relative h-[38px] overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_20%,black_80%,transparent)]" aria-label={`${flaggedTotal} open triggered alerts, ${holds} holds in the latest ${triggers.length}`}>
           {triggers.length > 0 ? (
             <div className="vz-anim" style={{ animation: `vz-ticker ${Math.max(8, triggers.length * 1.6)}s linear infinite` }}>
               {[...triggers, ...triggers].map((t, i) => (
                 <div key={`${t.id}-${i}`} className="flex h-[19px] items-center gap-1.5 text-[10.5px]">
                   <span className={`h-1.5 w-1.5 rounded-full ${t.riskDisposition === 'HOLD_RECOMMENDED' ? 'bg-[#E53945]' : 'bg-[#F5B82E]'}`} />
-                  <span className="min-w-0 truncate font-mono text-[#102B50]">{t.id}</span>
+                  <span className="shrink-0 font-mono font-semibold text-[#102B50]">{alertForTx(t) ?? '—'}</span>
+                  <span className="min-w-0 truncate font-mono text-[#64748B]">{t.id.replace('TXN-', '')}</span>
                   <span className="shrink-0 font-mono text-[#64748B]">{formatCompactINR(t.amount)}</span>
                   <span className={`ml-auto shrink-0 font-mono text-[9.5px] font-semibold ${t.riskDisposition === 'HOLD_RECOMMENDED' ? 'text-[#C62835]' : 'text-[#B45309]'}`}>
                     {t.riskDisposition === 'HOLD_RECOMMENDED' ? 'HOLD' : 'REVIEW'}

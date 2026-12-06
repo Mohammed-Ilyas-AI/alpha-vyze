@@ -7,7 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { BankScope, RiskHotspotRecord, RiskSignalArc, WorkspaceSnapshot } from '../domain/types';
-import { branchesFor, networkAt, NETWORK_CITIES, SYNTHETIC_LABEL } from '../domain/syntheticNetwork';
+import { branchesFor, networkAt, NETWORK_CITIES, SYNTHETIC_LABEL, bankColorOf } from '../domain/syntheticNetwork';
 import type { BankBranch } from '../domain/syntheticNetwork';
 import { buildCityClusters, buildTerrainData, buildTerrainMesh, heightAt, SEA_Y, toWorld } from './map3d/indiaTerrain';
 import type { TerrainData } from './map3d/indiaTerrain';
@@ -19,7 +19,8 @@ import type { TerrainData } from './map3d/indiaTerrain';
  * throughput are a labelled synthetic replay.
  */
 
-const BANK_COLORS = ['#34D399', '#60A5FA', '#C084FC', '#F472B6', '#FBBF24'];
+const SHORT_NAME: Record<string, string> = { 'tenant-velora-demo': 'Vaigai', 'tenant-northstar-demo': 'Konkan', 'tenant-orbis-demo': 'Nandi' };
+
 const SEV_HEX: Record<string, string> = { CRITICAL: '#FF3B4E', HIGH: '#FF7A1A', MEDIUM: '#FBBF24', LOW: '#38BDF8', NORMAL: '#34D399' };
 const ARC_HEX: Record<RiskSignalArc['severity'], string> = {
   HIGH_RISK: '#FF3B4E',
@@ -138,6 +139,7 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
   const [showLayers, setShowLayers] = useState(true);
   const [autoOrbit, setAutoOrbit] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
+  const [showAllBanks, setShowAllBanks] = useState(false);
   const [hover, setHover] = useState<{ pick: Pick; x: number; y: number } | null>(null);
   const [selected, setSelected] = useState<{ pick: Pick; x: number; y: number } | null>(null);
   const [zoomedIn, setZoomedIn] = useState(false);
@@ -151,7 +153,7 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
   const hotspots = snapshot.riskHotspots;
   const arcs = snapshot.riskSignalArcs;
   const branches = useMemo(() => banks.flatMap((b) => branchesFor(b)), [banks]);
-  const bankColor = useMemo(() => new Map<string, string>(banks.map((b, i) => [b.id, BANK_COLORS[i % BANK_COLORS.length]])), [banks]);
+  const bankColor = useMemo(() => new Map<string, string>(banks.map((b, i) => [b.id, bankColorOf(b.id, i)])), [banks]);
   const net = useMemo(() => networkAt(banks, now), [banks, now]);
   const riskNodes = hotspots.filter((h) => h.severity !== 'NORMAL').length;
 
@@ -186,7 +188,7 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const BG = 0x0a1422;
+    const BG = 0x0d2a46; // deep ocean blue horizon instead of black
     scene.background = new THREE.Color(BG);
     scene.fog = new THREE.Fog(BG, 40, 95);
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 400);
@@ -293,12 +295,17 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
     const v = new THREE.Vector3();
     const clock = new THREE.Clock();
     let zoomFlag = false;
+    let oceanTex: THREE.Texture | null = null;
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (!visible || document.hidden) return;
       const dt = clock.getDelta();
       const ctx = ctxRef.current;
       const t = clock.elapsedTime * (reduced ? 0.35 : 1);
+      if (oceanTex && !reduced) {
+        oceanTex.offset.x = t * 0.012;
+        oceanTex.offset.y = t * 0.007;
+      }
       if (ctx) {
         for (const m of ctx.timed) m.uniforms.uTime.value = t;
         for (const s of ctx.spinners) s.rotation.y += dt * 0.6;
@@ -311,7 +318,7 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
         const w = host.clientWidth;
         const h = host.clientHeight;
         const dist = camera.position.distanceTo(controls.target);
-        const close = dist < 24;
+        const close = dist < 34;
         if (close !== zoomFlag) {
           zoomFlag = close;
           setZoomedIn(close);
@@ -341,6 +348,38 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
         const terrain = buildTerrainData();
         scene.add(buildTerrainMesh(terrain));
         scene.add(buildCityClusters(terrain));
+        // Animated ocean around the subcontinent: wave normal map scrolling under the sun.
+        const wc = document.createElement('canvas');
+        wc.width = wc.height = 256;
+        const wctx = wc.getContext('2d');
+        if (wctx) {
+          const img = wctx.createImageData(256, 256);
+          for (let y = 0; y < 256; y++)
+            for (let x = 0; x < 256; x++) {
+              const a = (x / 256) * Math.PI * 2;
+              const b = (y / 256) * Math.PI * 2;
+              const nx = Math.sin(a * 3 + Math.sin(b * 2) * 1.3) * 0.5 + Math.sin(a * 7 + b * 5) * 0.18;
+              const ny = Math.cos(b * 4 + Math.sin(a * 3) * 1.1) * 0.5 + Math.cos(b * 9 - a * 4) * 0.15;
+              const i = (y * 256 + x) * 4;
+              img.data[i] = 128 + nx * 90;
+              img.data[i + 1] = 128 + ny * 90;
+              img.data[i + 2] = 235;
+              img.data[i + 3] = 255;
+            }
+          wctx.putImageData(img, 0, 0);
+        }
+        const waveTex = new THREE.CanvasTexture(wc);
+        waveTex.wrapS = waveTex.wrapT = THREE.RepeatWrapping;
+        waveTex.repeat.set(140, 140);
+        const ocean = new THREE.Mesh(
+          new THREE.PlaneGeometry(320, 320),
+          new THREE.MeshStandardMaterial({ color: 0x0b3a63, roughness: 0.62, metalness: 0.05, normalMap: waveTex, normalScale: new THREE.Vector2(0.22, 0.22), emissive: new THREE.Color(0x05192e), emissiveIntensity: 0.5 })
+        );
+        ocean.rotation.x = -Math.PI / 2;
+        ocean.position.y = SEA_Y - 0.006;
+        ocean.receiveShadow = true;
+        scene.add(ocean);
+        oceanTex = waveTex;
         ctxRef.current = {
           renderer,
           scene,
@@ -581,13 +620,31 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
     const host = hostRef.current;
     if (!ctx || !host) return null;
     const r = host.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
-    const rc = new THREE.Raycaster();
-    rc.setFromCamera(ndc, ctx.camera);
+    // Screen-space picking: the nearest hub / branch / hotspot within a few pixels of the pointer,
+    // so small or distant points stay easy to hover at any zoom level.
     const live = ctx.pickables.filter((p) => layersRef.current[p.layer]);
-    const hits = rc.intersectObjects(live.map((p) => p.obj), false);
-    if (!hits.length) return null;
-    return live.find((p) => p.obj === hits[0].object)?.pick ?? null;
+    const px = clientX - r.left;
+    const py = clientY - r.top;
+    const wp = new THREE.Vector3();
+    let best: Pick | null = null;
+    let bestD = Infinity;
+    for (const item of live) {
+      item.obj.getWorldPosition(wp);
+      wp.project(ctx.camera);
+      if (wp.z > 1) continue;
+      const sx = ((wp.x + 1) / 2) * r.width;
+      const sy = ((1 - wp.y) / 2) * r.height;
+      const isHq = item.pick.kind === 'bank' && item.pick.branch.isHq;
+      const radius = isHq ? 22 : item.pick.kind === 'hotspot' ? 20 : 16;
+      const d = Math.hypot(sx - px, sy - py);
+      // Prefer HQs and hotspots slightly when overlapping a branch.
+      const score = d - (isHq ? 4 : item.pick.kind === 'hotspot' ? 3 : 0);
+      if (d <= radius && score < bestD) {
+        bestD = score;
+        best = item.pick;
+      }
+    }
+    return best;
   };
   const rel = (clientX: number, clientY: number) => {
     const r = sectionRef.current!.getBoundingClientRect();
@@ -666,6 +723,17 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
   const hovHot = hover?.pick.kind === 'hotspot' ? hotspots.find((h) => h.id === (hover.pick as { id: string }).id) ?? null : null;
   const hovBank = hover?.pick.kind === 'bank' ? hover.pick : null;
   const bankById = (id: string) => banks.find((b) => b.id === id);
+  const bankStats = (id: string) => {
+    const openCaseIds = new Set(snapshot.cases.filter((c) => c.tenantId === id && c.status !== 'CLOSED' && c.status !== 'RESOLVED').map((c) => c.id));
+    return {
+      today: net.perBank.find((p) => p.bankId === id)?.today ?? 0,
+      scored: bankById(id)?.transactionCount ?? 0,
+      flagged: bankById(id)?.flaggedCount ?? 0,
+      alerts: snapshot.alerts.filter((a) => a.tenantId === id && openCaseIds.has(a.caseId)).length,
+      cases: openCaseIds.size,
+      pending: snapshot.actions.filter((a) => a.tenantId === id && (a.status === 'APPROVAL_REQUIRED' || a.status === 'PROPOSED')).length,
+    };
+  };
 
   const labelRef = (id: string) => (el: HTMLElement | null) => {
     if (el) labelEls.current.set(id, el);
@@ -739,8 +807,17 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
       <div className="absolute top-3 left-3 max-w-[60%] pointer-events-none">
         <h2 className="text-[14px] font-semibold text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.7)]">Real-time Fraud Intelligence Map</h2>
         <p className="text-[10.5px] text-[#CBD5E1] [text-shadow:0_1px_4px_rgba(0,0,0,0.8)]">
-          India · {banks.length > 1 ? 'Multi-Bank Network' : `${banks[0]?.name ?? 'Bank'} network`} · <span className="text-[#FCD34D]">{SYNTHETIC_LABEL} branches & flows</span>
+          India · {bankScope === 'ALL_AUTHORIZED' && banks.length > 1 ? 'Multi-tenant network' : `${banks[0]?.name ?? 'Bank'} only`} · <span className="text-[#FCD34D]">{SYNTHETIC_LABEL} branches & flows</span>
         </p>
+        <div className="mt-1 flex flex-wrap gap-1" data-testid="map-selected-banks">
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-[#94A3B8] [text-shadow:0_1px_4px_rgba(0,0,0,0.8)]">Showing</span>
+          {banks.map((b) => (
+            <span key={b.id} className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#0b1626]/70 px-1.5 py-px text-[10px] font-semibold text-white backdrop-blur">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: bankColor.get(b.id) }} />
+              {b.shortName}
+            </span>
+          ))}
+        </div>
         {showLayers && (
           <div className="mt-2 inline-flex flex-col gap-0.5 rounded-xl border border-white/10 bg-[#0b1626]/70 p-1.5 backdrop-blur-md pointer-events-auto">
             {LAYERS.map(({ k, l }) => (
@@ -777,9 +854,9 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
             </button>
           ))}
         </div>
-        {banks.length > 1 && (
+        {snapshot.authorizedBanks.length > 1 && (
           <div className="flex flex-col gap-1">
-            {[{ id: 'ALL_AUTHORIZED' as BankScope, label: 'All banks' }, ...banks.map((b) => ({ id: b.id as BankScope, label: b.shortName }))].map((o) => (
+            {[{ id: 'ALL_AUTHORIZED' as BankScope, label: `All ${snapshot.authorizedBanks.length} banks` }, ...snapshot.authorizedBanks.map((id) => ({ id: id as BankScope, label: SHORT_NAME[id] ?? id }))].map((o) => (
               <button
                 key={o.id}
                 type="button"
@@ -789,6 +866,7 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
                   bankScope === o.id ? 'border-[#3B82F6]/60 bg-[#1769E0]/80 text-white' : 'border-white/10 bg-[#0b1626]/70 text-[#E2E8F0] hover:bg-white/15'
                 }`}
               >
+                {o.id !== 'ALL_AUTHORIZED' && <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: bankColorOf(o.id) }} />}
                 {o.label}
               </button>
             ))}
@@ -797,11 +875,37 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
       </div>
 
       {/* Bank network panel */}
-      <div className="absolute bottom-3 left-3 w-[230px] rounded-xl border border-white/10 bg-[#0b1626]/75 p-2.5 backdrop-blur-md">
+      <div className={`absolute bottom-3 left-3 z-10 rounded-xl border border-white/10 bg-[#0b1626]/80 p-2.5 backdrop-blur-md transition-[width] ${showAllBanks || fullscreen ? 'w-[380px]' : 'w-[240px]'}`}>
         <div className="mb-1 flex items-center justify-between text-[11.5px] font-semibold text-white">
           <span>Bank Network ({banks.length})</span>
-          <span className="text-[9.5px] font-medium text-[#FCD34D]">today · synthetic</span>
+          <button type="button" data-testid="map-view-all" onClick={() => setShowAllBanks((v) => !v)} className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-[#93C5FD] hover:bg-white/10">
+            {showAllBanks ? 'Less' : 'View all'}
+          </button>
         </div>
+        {(showAllBanks || fullscreen) && (
+          <div className="mb-1.5 space-y-1.5">
+            {banks.map((b) => {
+              const st = bankStats(b.id);
+              return (
+                <div key={b.id} className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-[10.5px] text-[#CBD5E1]">
+                  <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold text-white">
+                    <span className="h-2 w-2 rounded-full" style={{ background: bankColor.get(b.id) }} />
+                    {b.name}
+                    <span className="ml-auto text-[9.5px] font-medium text-[#94A3B8]">{b.syntheticHubCity.replace(/\s*\(Synthetic.*?\)/, '')} HQ · {branches.filter((x) => x.bankId === b.id).length} branches</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-x-2 font-mono">
+                    <span>txns <b className="text-white">{st.scored.toLocaleString('en-IN')}</b></span>
+                    <span>flagged <b className="text-[#FCA5A5]">{st.flagged}</b></span>
+                    <span>alerts <b className="text-[#FCA5A5]">{st.alerts}</b></span>
+                    <span>cases <b className="text-white">{st.cases}</b></span>
+                    <span className="col-span-2">holds awaiting 4-eyes <b className="text-[#FCD34D]">{st.pending}</b></span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div className="mb-0.5 text-[9.5px] font-medium text-[#FCD34D]">Today · synthetic replay</div>
         {banks.map((b) => {
           const row = net.perBank.find((p) => p.bankId === b.id);
           return (
@@ -862,14 +966,26 @@ export function IndiaLiveMap3D({ snapshot, selectedHotspotId, bankScope, onSelec
               <div className="text-[10px] text-[#94A3B8]">Click to open actions</div>
             </>
           )}
-          {hovBank && (
-            <>
-              <div className="font-semibold">
-                {bankById(hovBank.id)?.shortName} · {hovBank.branch.isHq ? 'HQ' : 'Branch'} · {hovBank.branch.city}
-              </div>
-              <div className="text-[10px] text-[#94A3B8]">{hovBank.branch.isHq ? 'Click to switch to this bank' : 'Synthetic branch location'}</div>
-            </>
-          )}
+          {hovBank && (() => {
+            const st = bankStats(hovBank.id);
+            return (
+              <>
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <span className="h-2 w-2 rounded-full" style={{ background: bankColor.get(hovBank.id) }} />
+                  {bankById(hovBank.id)?.name} · {hovBank.branch.isHq ? 'HQ' : 'Branch'} · {hovBank.branch.city}
+                </div>
+                <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10.5px] text-[#CBD5E1]">
+                  <span>Today (synthetic)</span><span className="text-right font-mono text-white">{st.today.toLocaleString('en-IN')}</span>
+                  <span>Scored txns</span><span className="text-right font-mono text-white">{st.scored.toLocaleString('en-IN')}</span>
+                  <span>Flagged</span><span className="text-right font-mono text-[#FCA5A5]">{st.flagged}</span>
+                  <span>Open alerts</span><span className="text-right font-mono text-[#FCA5A5]">{st.alerts}</span>
+                  <span>Open cases</span><span className="text-right font-mono text-white">{st.cases}</span>
+                  <span>Holds awaiting 4-eyes</span><span className="text-right font-mono text-[#FCD34D]">{st.pending}</span>
+                </div>
+                <div className="mt-1 text-[10px] text-[#94A3B8]">{hovBank.branch.isHq ? 'Click to show only this bank' : 'Synthetic branch location'}</div>
+              </>
+            );
+          })()}
         </div>
       )}
 

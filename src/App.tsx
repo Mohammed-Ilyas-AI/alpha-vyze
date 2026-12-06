@@ -151,6 +151,32 @@ export default function App() {
     setProfileMenuOpen(false);
   };
 
+  // Close any open header dropdown on an outside click or Escape.
+  const anyHeaderMenuOpen = bankMenuOpen || intelMenuOpen || profileMenuOpen;
+  useEffect(() => {
+    if (!anyHeaderMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (t && t.closest('[data-header-menu]')) return;
+      setBankMenuOpen(false);
+      setIntelMenuOpen(false);
+      setProfileMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setBankMenuOpen(false);
+        setIntelMenuOpen(false);
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [anyHeaderMenuOpen]);
+
   const loadSnapshot = useCallback(
     async (targetActorId: string, targetBankScope: BankScope) => {
       try {
@@ -597,7 +623,7 @@ export default function App() {
     if (!snapshot) return 'Vaigai Bank';
     if (snapshot.authorizedBanks.length > 1) {
       if (bankScope === 'ALL_AUTHORIZED') {
-        return `All Authorized Banks (${snapshot.authorizedBanks.length})`;
+        return `Multi-tenant · All ${snapshot.authorizedBanks.length} banks`;
       }
       return BANK_DISPLAY_NAMES[bankScope];
     }
@@ -742,7 +768,7 @@ export default function App() {
             </button>
 
             {/* Bank Scope & Workspace Selector */}
-            <div className="relative">
+            <div data-header-menu className="relative">
               <button
                 type="button"
                 data-testid="bank-workspace-selector"
@@ -781,7 +807,7 @@ export default function App() {
                         }`}
                       >
                         <div>
-                          <div>All Authorized Banks</div>
+                          <div>Multi-tenant · All banks</div>
                           <div className="text-[11px] text-[#64748B] font-normal">
                             Vaigai, Konkan &amp; Nandi (10,000 txns)
                           </div>
@@ -858,7 +884,7 @@ export default function App() {
             </div>
 
             {/* Multi-Bank Intelligence / Scenario Selector (P0 vs P1) */}
-            <div className="relative hidden md:block">
+            <div data-header-menu className="relative hidden md:block">
               <button
                 type="button"
                 data-testid="scenario-selector"
@@ -986,7 +1012,7 @@ export default function App() {
               )}
             </button>
 
-            <div className="relative">
+            <div data-header-menu className="relative">
               <button
                 type="button"
                 data-testid="analyst-profile-button"

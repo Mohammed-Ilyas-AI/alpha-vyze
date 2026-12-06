@@ -49,6 +49,7 @@ import { createMongoDatabase } from './server/persistence/mongo/repositories.ts'
 import { FirebaseAdminIdentityVerifier } from './server/identity/identityVerifier.ts';
 import { SessionService } from './server/identity/sessionService.ts';
 import { createServices } from './server/services/index.ts';
+import { withSystemContext } from './server/context/requestContext.ts';
 import { LocalFsObjectStorage } from './server/storage/objectStorage.ts';
 
 const PORT = Number.parseInt(process.env.PORT ?? '', 10) || 3000;
@@ -132,12 +133,17 @@ async function startServer() {
   const services = createServices({
     objects: new LocalFsObjectStorage(path.resolve(process.cwd(), '.data', 'objects')),
     bootstrapActor: SYSTEM_ACTOR,
+    // Multi-tenant view by default: Vaigai, Konkan and Nandi (override with VYZE_INITIAL_SCENARIO).
+    initialScenarioId: process.env.VYZE_INITIAL_SCENARIO || 'cross-bank-10k',
     database,
     // Mongo: an uninitialised database is refused (`npm run db -- seed workspace`), never filled
     // automatically; a persisted workspace is never reloaded.
     bootstrapWorkspace: persistence !== 'mongo',
   });
   await services.ready;
+  if (persistence !== 'mongo' && process.env.VYZE_HOSTED_DEMO === 'true' && process.env.VYZE_DEMO_ACTIVITY !== 'off') {
+    await withSystemContext('demo-activity', () => services.scenarios.seedDemoActivityAsSystem());
+  }
 
   if (hostedDemo && hostedDemoPassword) {
     const r = await ensureHostedDemoAccounts(await verifier.adminAuth(), hostedDemoPassword);

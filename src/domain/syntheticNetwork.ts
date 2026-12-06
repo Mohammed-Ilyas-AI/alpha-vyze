@@ -9,6 +9,15 @@ import type { ConnectedBankSummary } from './types';
 
 export const SYNTHETIC_LABEL = 'Synthetic replay';
 
+/** One fixed colour per bank, shared by the map, KPI cards and agent card. */
+export const BANK_COLOR_BY_ID: Record<string, string> = {
+  'tenant-velora-demo': '#34D399',
+  'tenant-northstar-demo': '#60A5FA',
+  'tenant-orbis-demo': '#C084FC',
+};
+export const bankColorOf = (id: string, i = 0) =>
+  BANK_COLOR_BY_ID[id] ?? ['#34D399', '#60A5FA', '#C084FC', '#F472B6', '#FBBF24'][i % 5];
+
 /** Major Indian cities (approximate public coordinates) used for branches and labels. */
 export const NETWORK_CITIES: Array<{ name: string; lat: number; lng: number; weight: number }> = [
   { name: 'New Delhi', lat: 28.61, lng: 77.21, weight: 1 },

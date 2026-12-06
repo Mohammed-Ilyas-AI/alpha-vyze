@@ -30,7 +30,7 @@ import type {
   TenantRiskPolicy,
   TransactionRecord,
 } from '../../src/domain/types.ts';
-import { formatINR } from '../../src/domain/types.ts';
+import { formatINR, moneyFromRupees } from '../../src/domain/types.ts';
 import { currentActor, withSystemContext } from '../context/requestContext.ts';
 import { cloneDoc } from '../persistence/memory/memoryCollection.ts';
 import { DEMO_TENANTS } from '../persistence/tenantGuard.ts';
@@ -333,6 +333,109 @@ export class ScenarioService {
         loadedAt: generatedAt,
       });
       emit(this.deps, 'snapshot:refresh', { scenarioId: bundle.scenarioId });
+    });
+  }
+
+  /**
+   * Hosted-demo enrichment (synthetic, labelled): adds two cross-bank mule-hop bursts per bank and
+   * re-runs the same deterministic risk engine, so every tenant has its own alerts and cases. Each
+   * HOLD_RECOMMENDED case then gets a VYZE system HOLD_PAYMENT proposal that still needs
+   * independent 4-eyes approval (nothing is executed). Never used by tests or the golden fixtures.
+   */
+  async seedDemoActivityAsSystem(): Promise<void> {
+    const { repos, uow } = this.deps;
+    await uow.run(async () => {
+      const txs = await repos.transactions.listAll();
+      if (txs.some((t) => t.id.startsWith('TXN-DM-'))) return;
+      const lastMs = txs.reduce((m, t) => Math.max(m, Date.parse(t.timestamp)), 0) || Date.now();
+      const banks: Array<{ id: TenantId; name: string; short: string; prefix: string; cp: TenantId; cpName: string }> = [
+        { id: 'tenant-velora-demo', name: 'Vaigai Bank', short: 'Vaigai', prefix: 'VB', cp: 'tenant-northstar-demo', cpName: 'Konkan Bank' },
+        { id: 'tenant-northstar-demo', name: 'Konkan Bank', short: 'Konkan', prefix: 'NB', cp: 'tenant-orbis-demo', cpName: 'Nandi Bank' },
+        { id: 'tenant-orbis-demo', name: 'Nandi Bank', short: 'Nandi', prefix: 'OB', cp: 'tenant-velora-demo', cpName: 'Vaigai Bank' },
+      ];
+      const cities = ['Mumbai', 'Pune', 'Hyderabad', 'Bengaluru', 'Kolkata', 'Jaipur', 'Lucknow', 'Ahmedabad', 'Kochi', 'Bhubaneswar'];
+      const extra: TransactionRecord[] = [];
+      let n = 0;
+      banks.forEach((b, bi) => {
+        for (let g = 0; g < 2; g++) {
+          const acct = `${5100 + bi * 10 + g}`;
+          const groupStart = lastMs + 90_000 + (bi * 2 + g) * 31 * 60_000; // separate 30-min buckets
+          for (let leg = 0; leg < 3; leg++) {
+            n += 1;
+            const id = String(n).padStart(4, '0');
+            extra.push({
+              id: `TXN-DM-${id}`,
+              evidenceId: `E-DM-${id}`,
+              tenantId: b.id,
+              bankName: b.name,
+              customerId: `CUS-${b.prefix}-${acct}`,
+              accountId: `ACCT-${b.prefix}-${acct}`,
+              maskedAccount: `${b.short} ••••${acct}`,
+              opaqueAccountToken: `acct:v1:${b.prefix.toLowerCase()}-${acct}`,
+              counterpartyName: g === 0 ? 'Meridian Shell Escrow' : 'Quickpay Wallet Collect',
+              counterpartyBankId: b.cp,
+              counterpartyBankName: b.cpName,
+              counterpartyMasked: `${b.cpName.split(' ')[0]} ••••${7300 + bi * 7 + g}`,
+              counterpartyOpaqueToken: `acct:v1:${b.cp.split('-')[1]}-${7300 + bi * 7 + g}`,
+              channel: leg === 1 ? 'UPI' : 'IMPS',
+              amount: moneyFromRupees(78_000 + bi * 9_500 + g * 14_000 + leg * 6_250),
+              timestamp: new Date(groupStart + leg * 47_000).toISOString(),
+              paymentStatus: leg === 2 ? 'PENDING' : 'SETTLED',
+              riskDisposition: 'ALLOW',
+              riskScore: 0,
+              triggeredRules: [],
+              category: 'CROSS_BANK_HOP',
+              memo: `Synthetic demo: cross-bank mule hop leg ${leg + 1} (${b.short} ••••${acct})`,
+              scenarioCode: 'SC-08',
+              deviceId: `DEV-DM-${b.prefix}-${g}`,
+              geoCity: cities[(bi * 3 + g * 2 + leg) % cities.length],
+            } as TransactionRecord);
+          }
+        }
+      });
+      await repos.transactions.replaceAll([...txs, ...extra].sort((a, b) => a.timestamp.localeCompare(b.timestamp)));
+      await this.reEvaluateAll();
+
+      // System hold proposals for 4-eyes review (PROPOSED only; no execution).
+      const cases = await repos.cases.listAll();
+      const allTxs = await repos.transactions.listAll();
+      const proposals: FinancialActionProposal[] = [];
+      for (const [i, c] of cases.entries()) {
+        if (i % 3 === 2) continue; // leave some cases still investigating
+        const policy = await repos.policies.get(c.tenantId);
+        const target = allTxs.find((t) => t.opaqueAccountToken === c.opaqueAccountToken && t.paymentStatus === 'PENDING');
+        const seq = await repos.sequences.next('ACT');
+        const now = new Date();
+        const proposal: FinancialActionProposal = {
+          id: `ACT-${String(seq).padStart(4, '0')}`,
+          caseId: c.id,
+          tenantId: c.tenantId,
+          actionType: 'HOLD_PAYMENT',
+          targetTransactionId: target?.id,
+          targetAccountMasked: c.maskedAccount,
+          amount: target?.amount ?? c.totalObservedExposure,
+          rationale: `VYZE Supervisor proposes a protective hold on ${c.maskedAccount}: deterministic rules flagged a cross-bank mule-hop burst. Risk assessment only, not confirmed fraud.`,
+          citedEvidenceIds: target ? Array.from(new Set([target.evidenceId, ...c.evidenceIds.slice(0, 3)])) : c.evidenceIds.slice(0, 4),
+          status: policy.requireFourEyesApproval ? 'APPROVAL_REQUIRED' : 'AUTO_PERMITTED',
+          proposerId: 'system-vyze-supervisor',
+          proposerName: 'VYZE Supervisor (system)',
+          actionExecutionKey: `exec::${c.tenantId}::${c.id}::HOLD_PAYMENT::${target?.id ?? 'acct'}::${seq}`,
+          revision: 1,
+          expiresAt: new Date(now.getTime() + policy.actionExpiryMinutes * 60_000).toISOString(),
+          createdAt: now.toISOString(),
+          updatedAt: now.toISOString(),
+          policyNote: '4-eyes approval required: an independent approver must approve before bank connector dispatch.',
+          executionMode: 'SIMULATED_EXECUTION',
+        };
+        proposals.push(proposal);
+        await repos.actions.insert(proposal, 'first');
+        await repos.cases.save({
+          ...c,
+          status: c.status === 'NEW' || c.status === 'INVESTIGATING' ? 'ACTION_PENDING' : c.status,
+          truthChain: truthChainFor(c, proposals.filter((p) => p.caseId === c.id), [], allTxs),
+        });
+      }
+      emit(this.deps, 'snapshot:refresh', { scenarioId: 'demo-activity' });
     });
   }
 
