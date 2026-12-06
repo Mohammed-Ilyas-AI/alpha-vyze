@@ -5,6 +5,7 @@ import {
   Building2,
   FileCheck2,
   ShieldAlert,
+  FolderOpen,
 } from 'lucide-react';
 import { detectPromptInjectionAttempt } from '../domain/evidenceGuard';
 import type {
@@ -14,7 +15,7 @@ import type {
   TenantId,
   WorkspaceSnapshot,
 } from '../domain/types';
-import { formatINR } from '../domain/types';
+import { formatINR, paiseBigInt } from '../domain/types';
 
 export interface DerivedTriggeredAlert {
   id: string;
@@ -225,6 +226,14 @@ export function TransactionIntelligencePanel({
     return triggeredAlerts[0] ?? null;
   }, [triggeredAlerts, selectedAlertId, priorityCase]);
 
+  const priorityCases = useMemo(() => {
+    const rank: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+    return snapshot.cases
+      .filter((c) => c.status !== 'CLOSED' && c.status !== 'RESOLVED')
+      .sort((x, y) => rank[x.severity] - rank[y.severity] || Number(paiseBigInt(y.totalObservedExposure) - paiseBigInt(x.totalObservedExposure)))
+      .slice(0, 6);
+  }, [snapshot.cases]);
+
   const relatedTransaction = useMemo(() => {
     if (!priorityCase) return null;
     if (activeAlert?.relatedTransactionId) {
@@ -378,119 +387,63 @@ export function TransactionIntelligencePanel({
         </div>
       </div>
 
-      {/* SECTION 2: SINGLE PRIORITY CASE WITH IMMEDIATELY VISIBLE OPEN CASE CTA */}
-      <div
-        data-testid="priority-case-panel"
-        className="vyze-card shrink-0 flex flex-col overflow-hidden bg-white"
-      >
+      {/* SECTION 2: PRIORITY CASES — each row opens the Investigation Room */}
+      <div data-testid="priority-case-panel" className="vyze-card shrink-0 flex flex-col overflow-hidden bg-white">
         <div className="px-3.5 py-2.5 border-b border-[#E2EAF4] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5">
-            <ShieldAlert className="w-4 h-4 text-[#1769E0]" aria-hidden="true" />
-            <h2 className="text-[13.5px] font-semibold text-[#102B50]">
-              Priority Case
-            </h2>
+            <FolderOpen className="w-4 h-4 text-[#1769E0]" aria-hidden="true" />
+            <h2 className="text-[13.5px] font-semibold text-[#102B50]">Priority Cases</h2>
+            <span className="font-mono text-[11px] font-semibold px-1.5 rounded-full bg-[#FEF2F3] text-[#E53945] tabular-nums">{priorityCases.length}</span>
           </div>
-          {priorityCase && (
-            <span
-              className={`font-mono text-[10px] font-semibold px-2 py-0.5 rounded ${severityPillClass(
-                priorityCase.severity
-              )}`}
-            >
-              {priorityCase.severity}
-            </span>
-          )}
+          <span className="text-[10.5px] font-medium text-[#64748B]">Click to investigate</span>
         </div>
-
-        {priorityCase ? (
-          <>
-            <div className="px-3.5 py-2.5 space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div data-testid="priority-case-id" className="font-mono text-[12.5px] font-semibold text-[#102B50] truncate">
-                    {priorityCase.displayCode} <span className="text-[#94A3B8] font-normal">· {priorityCase.id}</span>
-                  </div>
-                  <div className="text-[11px] text-[#475569] truncate">{priorityCase.title}</div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div data-testid="priority-case-amount" className="font-mono text-[14px] font-semibold text-[#102B50] tabular-nums">
-                    {formatINR(priorityCase.totalObservedExposure)}
-                  </div>
-                  <div className="text-[9.5px] text-[#64748B]">observed exposure</div>
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="inline-flex items-center gap-1.5 text-[#102B50] truncate">
-                  <Building2 className="w-3.5 h-3.5 text-[#1769E0] shrink-0" aria-hidden="true" />
-                  <span className="truncate">{priorityCase.bankName}</span>
-                  <span className="font-mono text-[#475569]">{priorityCase.maskedAccount.replace(/^[A-Za-z]+\s+/, '')}</span>
-                </span>
-                <span data-testid="priority-related-txn-id" className="font-mono text-[10.5px] text-[#1769E0] shrink-0">
-                  {relatedTransaction?.id ?? '—'}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {[
-                  ['Agents done', `${priorityCase.agentTasks.filter((t) => t.status === 'COMPLETED').length}/${priorityCase.agentTasks.filter((t) => t.status !== 'NOT_APPLICABLE').length}`],
-                  ['Evidence', String(priorityCase.evidenceIds.length)],
-                  ['Truth chain', `${priorityCase.truthChain.filter((t) => t.reached).length}/${priorityCase.truthChain.length}`],
-                ].map(([k, v]) => (
-                  <div key={k} className="rounded-lg bg-[#F8FBFF] border border-[#E2EAF4] px-2 py-1">
-                    <div className="text-[9.5px] text-[#64748B]">{k}</div>
-                    <div className="font-mono text-[12px] font-semibold text-[#102B50] tabular-nums">{v}</div>
-                  </div>
-                ))}
-              </div>
-              <p className="text-[11px] text-[#334155] leading-snug line-clamp-2" title={shortRiskExplanation}>
-                {shortRiskExplanation}
-              </p>
-              {hasPromptInjectionEvidence && (
-                <p className="text-[10px] text-[#B45309] bg-[#FFF8EB] border border-[#F5DAA6] rounded px-2 py-0.5">
-                  Untrusted memo prompt-injection text quarantined as literal evidence.
-                </p>
-              )}
-              <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-semibold">
-                {acknowledgedReceipts.length > 0 ? (
-                  <span className="inline-flex items-center gap-1 text-[#10A66A]">
-                    <FileCheck2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    SIMULATED_EXECUTION · {acknowledgedReceipts[0].bankConnectorRef}
-                  </span>
-                ) : caseActions.length > 0 ? (
-                  <span className="text-[#B45309]">
-                    {caseActions[0].status === 'APPROVAL_REQUIRED' ? 'PROPOSED · awaiting 4-eyes approval' : `${caseActions[0].status} · no hold receipt yet`}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-[#475569]">
-                    <AlertTriangle className="w-3.5 h-3.5 text-[#E5A12B] shrink-0" aria-hidden="true" />
-                    NO HOLD EXECUTED · {priorityCase.status}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Pinned Prominent CTA — Always visible above the fold at 1440x900 */}
-            <div className="px-3.5 py-2 border-t border-[#E2EAF4] bg-[#F8FBFF] shrink-0 flex gap-2">
-              <button
-                type="button"
-                data-testid="open-priority-case-btn"
-                onClick={() => onOpenCase(priorityCase.id, 'inv-top')}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#1769E0] hover:bg-[#1358BF] text-white text-xs font-semibold tracking-wide shadow-xs transition-colors"
-              >
-                <span>OPEN CASE</span>
-                
-                <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenCase(priorityCase.id, 'inv-fund-map')}
-                className="inline-flex items-center px-3 rounded-lg border border-[#D4E3FA] bg-white text-[11px] font-semibold text-[#1769E0] hover:bg-[#EFF5FF]"
-              >
-                Fund map
-              </button>
-            </div>
-          </>
+        {priorityCases.length === 0 ? (
+          <div className="p-5 text-center text-xs text-[#64748B]">No unresolved cases in the selected bank scope.</div>
         ) : (
-          <div className="p-6 flex-1 flex items-center justify-center text-center text-xs text-[#64748B]">
-            No unresolved priority cases in the selected bank scope.
+          <div className="max-h-[210px] overflow-y-auto divide-y divide-[#EDF2F9]">
+            {priorityCases.map((c, idx) => {
+              const pLevel = c.severity === 'CRITICAL' ? 'P0' : c.severity === 'HIGH' ? 'P1' : 'P2';
+              const pClass = pLevel === 'P0' ? 'bg-[#FDECEE] text-[#C62835]' : pLevel === 'P1' ? 'bg-[#FFF4E5] text-[#B45309]' : 'bg-[#EFF5FF] text-[#1769E0]';
+              const done = c.agentTasks.filter((t) => t.status === 'COMPLETED').length;
+              const total = c.agentTasks.filter((t) => t.status !== 'NOT_APPLICABLE').length;
+              const pending = snapshot.actions.some((a) => a.caseId === c.id && (a.status === 'APPROVAL_REQUIRED' || a.status === 'PROPOSED'));
+              const statusLabel = pending ? 'Awaiting approval' : c.status.replace(/_/g, ' ').toLowerCase();
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  data-testid={idx === 0 ? 'open-priority-case-btn' : `priority-case-row-${c.id}`}
+                  onClick={() => onOpenCase(c.id)}
+                  className="group w-full text-left px-3.5 py-2 flex items-center gap-2.5 hover:bg-[#F5F9FF] transition-colors"
+                  title={`${c.title} — open in Investigation Room`}
+                >
+                  <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${c.severity === 'CRITICAL' ? 'bg-[#FDECEE] text-[#E53945]' : 'bg-[#EFF5FF] text-[#1769E0]'}`}>
+                    <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span data-testid={idx === 0 ? 'priority-case-id' : undefined} className="font-mono text-[12px] font-semibold text-[#102B50]">{c.displayCode}</span>
+                      <span className={`rounded px-1 font-mono text-[9.5px] font-semibold ${pClass}`}>{pLevel}</span>
+                      <span className="ml-auto font-mono text-[12px] font-semibold tabular-nums text-[#102B50]" data-testid={idx === 0 ? 'priority-case-amount' : undefined}>{formatINR(c.totalObservedExposure)}</span>
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-[#64748B]">
+                      <span className="truncate">{c.title} · {c.bankName}</span>
+                      <span className={`ml-auto shrink-0 inline-flex items-center gap-1 font-medium ${pending ? 'text-[#B45309]' : 'text-[#1769E0]'}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${pending ? 'bg-[#E5A12B]' : 'bg-[#1769E0] animate-pulse'}`} />
+                        <span className="capitalize">{statusLabel}</span>
+                      </span>
+                    </span>
+                    <span className="mt-1 flex items-center gap-2">
+                      <span className="h-1 flex-1 overflow-hidden rounded-full bg-[#EDF2F9]">
+                        <span className="block h-full rounded-full bg-gradient-to-r from-[#1769E0] to-[#38BDF8] transition-[width] duration-700" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+                      </span>
+                      <span className="font-mono text-[9.5px] text-[#64748B]">agents {done}/{total}</span>
+                      <ArrowUpRight className="h-3.5 w-3.5 text-[#94A3B8] group-hover:text-[#1769E0] transition-colors" aria-hidden="true" />
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
