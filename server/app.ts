@@ -238,7 +238,12 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
       auth: 'public',
       handler: async (_req, res) => {
         const r = await s.db.readiness();
-        res.status(r.ready ? 200 : 503).json({ status: r.ready ? 'ready' : 'not_ready', ...r });
+        // Public endpoint: schema detail (migration ids, collection names) stays server-side.
+        const { schema, ...rest } = r;
+        if (schema && !schema.current) console.warn('[readiness] schema not current:', JSON.stringify(schema));
+        res
+          .status(r.ready ? 200 : 503)
+          .json({ status: r.ready ? 'ready' : 'not_ready', ...rest, ...(schema ? { schema: { current: schema.current } } : {}) });
       },
     },
     {
