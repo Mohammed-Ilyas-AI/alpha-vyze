@@ -93,8 +93,9 @@ async function durableView(s: VyzeServices) {
   };
 }
 
-export function runPersistenceContract(h: AdapterHarness): void {
-  const t = (name: string, fn: () => Promise<void>, timeout = 60_000) => test(`[${h.name}] ${name}`, { timeout }, fn);
+export function runPersistenceContract(h: AdapterHarness, opts: { skip?: string | false; timeoutMs?: number } = {}): void {
+  const t = (name: string, fn: () => Promise<void>, timeout = opts.timeoutMs ?? 60_000) =>
+    test(`[${h.name}] ${name}`, { timeout, skip: opts.skip || false }, fn);
 
   t('tenant isolation: reads are scoped, cross-tenant writes and missing context are refused', async () => {
     const db = await h.open();
