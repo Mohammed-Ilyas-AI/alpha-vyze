@@ -49,6 +49,8 @@ interface VoiceCommandDockProps {
     refreshSnapshot?: boolean;
   }) => void;
   aiKillSwitch: boolean;
+  /** Render no UI; the Command Center agent card drives the session through window events. */
+  headless?: boolean;
 }
 
 const QUICK_PROMPTS_EN = [
@@ -114,6 +116,7 @@ export function VoiceCommandDock({
   onSubmitCommand,
   onLiveIntentAction,
   aiKillSwitch,
+  headless = false,
 }: VoiceCommandDockProps) {
   const [status, setStatus] = useState<VoiceSessionStatus>('DISARMED');
   const [diagnostic, setDiagnostic] = useState<DiagnosticCode>(null);
@@ -878,6 +881,41 @@ export function VoiceCommandDock({
           : isSessionActive
             ? language === 'ta' ? 'தயார்' : 'Ready'
             : language === 'ta' ? 'குரல் அணைக்கப்பட்டுள்ளது' : 'Voice is off';
+
+  // Bridge for the in-card controls (Command Center agent card).
+  const bridgeRef = useRef({ armOrDisarm: handleArmOrDisarm, submit: submitTypedCommand, interrupt: handleInterrupt });
+  bridgeRef.current = { armOrDisarm: handleArmOrDisarm, submit: submitTypedCommand, interrupt: handleInterrupt };
+  useEffect(() => {
+    const toggle = () => void bridgeRef.current.armOrDisarm();
+    const stop = () => {
+      if (statusRef.current === 'SPEAKING' || statusRef.current === 'THINKING') bridgeRef.current.interrupt();
+      if (statusRef.current !== 'DISARMED' && statusRef.current !== 'CLOSED') void bridgeRef.current.armOrDisarm();
+    };
+    const ask = (e: Event) => void bridgeRef.current.submit(String((e as CustomEvent<string>).detail ?? ''));
+    window.addEventListener('vyze:voice-toggle', toggle);
+    window.addEventListener('vyze:voice-stop', stop);
+    window.addEventListener('vyze:voice-ask', ask);
+    return () => {
+      window.removeEventListener('vyze:voice-toggle', toggle);
+      window.removeEventListener('vyze:voice-stop', stop);
+      window.removeEventListener('vyze:voice-ask', ask);
+    };
+  }, []);
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('vyze:voice-state', { detail: { status, diagnostic, input: inputCaption, output: outputCaption, model: activeModel, busy } })
+    );
+  }, [status, diagnostic, inputCaption, outputCaption, activeModel, busy]);
+  useEffect(() => {
+    const ping = () =>
+      window.dispatchEvent(
+        new CustomEvent('vyze:voice-state', { detail: { status: statusRef.current, diagnostic, input: inputCaption, output: outputCaption, model: activeModel, busy } })
+      );
+    window.addEventListener('vyze:voice-ping', ping);
+    return () => window.removeEventListener('vyze:voice-ping', ping);
+  }, [diagnostic, inputCaption, outputCaption, activeModel, busy]);
+
+  if (headless) return null;
 
   return (
     <div role="region" aria-label="VYZE Voice Command Dock">

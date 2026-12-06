@@ -1233,6 +1233,7 @@ export default function App() {
 
           {/* Persistent Compact Bottom VYZE Voice Dock */}
           <VoiceCommandDock
+            headless
             actorId={actorId}
             activeCaseId={activeCase?.id ?? null}
             language={language}

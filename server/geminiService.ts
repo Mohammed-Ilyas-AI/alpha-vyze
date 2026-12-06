@@ -658,7 +658,10 @@ export async function parseCommandIntent(params: {
   }
 
   try {
-    const response = await generateWithModelFallback(ai, cfg.textModel, 'text', {
+    const intentTimeoutMs = Number(process.env.VYZE_INTENT_TIMEOUT_MS) || 12000;
+    let intentTimer: ReturnType<typeof setTimeout> | undefined;
+    const response = await Promise.race([
+      generateWithModelFallback(ai, cfg.textModel, 'text', {
       contents: `Classify this banking fraud analyst command (English, Tamil, or Tanglish) into one of the allowed intents and write a concise 1-2 sentence spoken response in ${params.language === 'ta' ? 'Tamil (தமிழ்)' : 'English'}.
 STRICT RULES:
 1. NEVER claim a payment hold was executed unless an execution receipt exists in the context.
@@ -695,7 +698,14 @@ Analyst utterance: ${wrapUntrustedData('voice_utterance', params.utterance)}`,
           required: ['intent', 'spokenReply'],
         },
       },
-    });
+    }),
+      new Promise<never>((_, reject) => {
+        intentTimer = setTimeout(
+          () => reject(new Error(`intent model timed out after ${intentTimeoutMs}ms`)),
+          intentTimeoutMs,
+        );
+      }),
+    ]).finally(() => clearTimeout(intentTimer));
 
     const parsed = JSON.parse(response.text || '{}') as {
       intent?: VoiceIntentName;
