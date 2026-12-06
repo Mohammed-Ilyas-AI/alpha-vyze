@@ -127,6 +127,12 @@ export function VoiceCommandDock({
   );
   const [activeModel, setActiveModel] = useState<string>(voiceStatus?.liveModel ?? 'gemini-3.1-flash-live-preview');
 
+  useEffect(() => {
+    const open = () => setCommandDrawerOpen(true);
+    window.addEventListener('vyze:open-voice', open);
+    return () => window.removeEventListener('vyze:open-voice', open);
+  }, []);
+
   const statusRef = useRef<VoiceSessionStatus>('DISARMED');
   const mutedRef = useRef<boolean>(false);
   const wsRef = useRef<WebSocket | null>(null);

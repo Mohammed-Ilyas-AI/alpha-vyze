@@ -17,7 +17,7 @@ const SEV: Array<{ s: Severity; c: string; l: string }> = [
   { s: 'LOW', c: '#38BDF8', l: 'Low' },
 ];
 
-const KEYFRAMES = `
+export const KEYFRAMES = `
 @keyframes vz-shimmer { 0% { transform: translateX(-100%) } 100% { transform: translateX(100%) } }
 @keyframes vz-draw { from { stroke-dashoffset: var(--len) } to { stroke-dashoffset: 0 } }
 @keyframes vz-fade-up { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
@@ -33,7 +33,7 @@ const KEYFRAMES = `
 `;
 
 /** Boot delay per card so each shows its own loader before revealing data. */
-function useBoot(ms: number) {
+export function useBoot(ms: number) {
   const [booted, setBooted] = useState(false);
   useEffect(() => {
     const t = window.setTimeout(() => setBooted(true), ms);
@@ -43,7 +43,7 @@ function useBoot(ms: number) {
 }
 
 /** Eased tween towards the latest target. */
-function useTween(target: number, enabled: boolean, duration = 900) {
+export function useTween(target: number, enabled: boolean, duration = 900) {
   const [v, setV] = useState(0);
   const from = useRef(0);
   const cur = useRef(0);
@@ -65,7 +65,7 @@ function useTween(target: number, enabled: boolean, duration = 900) {
   return v;
 }
 
-function Shell({
+export function Shell({
   testId,
   label,
   icon,
@@ -101,7 +101,7 @@ function Shell({
   );
 }
 
-function Delta({ pct, invert = false, title }: { pct: number; invert?: boolean; title?: string }) {
+export function Delta({ pct, invert = false, title }: { pct: number; invert?: boolean; title?: string }) {
   const good = invert ? pct <= 0 : pct >= 0;
   return (
     <span title={title} className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-px font-mono text-[10.5px] font-semibold ${good ? 'bg-[#E8F7F0] text-[#0B7A50]' : 'bg-[#FDECEE] text-[#C62835]'}`}>
@@ -147,7 +147,7 @@ function Sparkline({ data, color, booted, id }: { data: number[]; color: string;
   );
 }
 
-function Shimmer({ w = 'w-24', h = 'h-6' }: { w?: string; h?: string }) {
+export function Shimmer({ w = 'w-24', h = 'h-6' }: { w?: string; h?: string }) {
   return (
     <span className={`relative block overflow-hidden rounded-md bg-[#EDF2F9] ${w} ${h}`}>
       <span className="vz-anim absolute inset-0 bg-gradient-to-r from-transparent via-white/80 to-transparent" style={{ animation: 'vz-shimmer 1.1s infinite' }} />
@@ -155,7 +155,7 @@ function Shimmer({ w = 'w-24', h = 'h-6' }: { w?: string; h?: string }) {
   );
 }
 
-const fmt = (n: number) => Math.round(n).toLocaleString('en-IN');
+export const fmt = (n: number) => Math.round(n).toLocaleString('en-IN');
 
 /** Five Command Center KPIs, each with its own loader and motion. */
 export function CommandMetricCards({ snapshot, onSelectBankScope }: CommandMetricCardsProps) {

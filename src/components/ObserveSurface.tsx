@@ -10,14 +10,14 @@ import type {
   WorkspaceSnapshot,
 } from '../domain/types';
 import { CommandMetricCards } from './CommandMetricCards';
-import { DashboardCharts } from './DashboardCharts';
 import { AlertQueuePage } from './AlertQueuePage';
 import { TransactionExplorerPage } from './TransactionExplorerPage';
 import { LiveTransactionFeed, type FeedEventItem } from './LiveTransactionFeed';
 import { IndiaLiveMap3D } from './IndiaLiveMap3D';
+import { VyzeAgentCard } from './VyzeAgentCard';
+import { DashboardCountCards } from './DashboardCountCards';
 import {
   buildSortedTriggeredAlerts,
-  TransactionIntelligencePanel,
   type DerivedTriggeredAlert,
 } from './TransactionIntelligencePanel';
 
@@ -448,21 +448,13 @@ export function ObserveSurface({
           />
         </div>
 
-        {/* RIGHT PANEL (~32% WIDTH ON DESKTOP): TRIGGERED ALERTS + SINGLE PRIORITY CASE */}
-        <div className="min-w-0 min-h-0 h-full">
-          <TransactionIntelligencePanel
-            snapshot={snapshot}
-            selectedAlertId={selectedAlertId}
-            priorityCase={priorityCase}
-            onSelectAlert={handleSelectAlert}
-            onOpenCase={onOpenCase}
-          />
+        {/* RIGHT: VYZE live agent (main brain) */}
+        <div className="min-w-0 min-h-[420px] lg:min-h-0 h-full">
+          <VyzeAgentCard snapshot={snapshot} onOpenCase={onOpenCase} />
         </div>
       </div>
 
-      <div className="xl:h-[clamp(132px,19dvh,190px)] shrink-0">
-        <DashboardCharts snapshot={snapshot} />
-      </div>
+      <DashboardCountCards snapshot={snapshot} />
     </div>
   );
 }
