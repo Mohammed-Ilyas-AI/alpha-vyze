@@ -453,7 +453,9 @@ export async function createMongoDatabase(opts: MongoDatabaseOptions): Promise<M
       const env = {
         key: entry.id,
         tenantId,
-        _ord: order.next('auditEvents', 'last'),
+        // The transactional AUD counter, not the per-process OrderCounters: concurrent writers in
+        // other processes conflict on it, so commit order == _ord order across instances.
+        _ord: n,
         _live: true,
         doc: plain(entry),
         ...PROJECTIONS.auditEvents(entry as unknown as Rec),

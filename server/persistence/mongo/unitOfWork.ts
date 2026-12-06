@@ -7,13 +7,15 @@
  *   and write conflicts abort the loser.
  * - Atomicity: a multi-document transaction (readConcern snapshot, writeConcern majority).
  *   Every repository call inside run() passes the transaction's session.
- * - TransientTransactionError (write conflict, failover) re-runs the callback, up to 5 attempts.
+ * - TransientTransactionError (write conflict, failover) re-runs the callback with jittered
+ *   exponential backoff within a 10 s budget; exhaustion is a 409 WRITE_CONFLICT.
  *   UnknownTransactionCommitResult retries the commit only. Callbacks are database-only by
  *   design: bank calls happen outside any transaction (outbox dispatcher).
  * - afterCommit effects and deferUntilSettled writes behave exactly as in the memory adapter.
  */
 import type { ClientSession, Connection } from 'mongoose';
 
+import { DomainConflictError } from '../../../src/domain/stateMachines.ts';
 import type { TenantId } from '../../../src/domain/types.ts';
 import type { ExecutionContext } from '../../context/requestContext.ts';
 import {
@@ -27,8 +29,20 @@ import {
   type UnitOfWork,
 } from '../transaction.ts';
 
-const MAX_ATTEMPTS = 5;
+/**
+ * Transient-error retry budget. Phase 4.1 (two-process test): five quick attempts were not
+ * enough when several instances contend on the same document (the AUD counter serialises every
+ * audit append), so retries use exponential backoff with jitter within a time budget, like the
+ * driver's withTransaction. Exhaustion surfaces as a retryable 409 WRITE_CONFLICT.
+ */
+const RETRY_BUDGET_MS = 10_000;
+const MAX_BACKOFF_MS = 200;
 const MAX_COMMIT_ATTEMPTS = 4;
+
+const backoff = (attempt: number) => {
+  const cap = Math.min(MAX_BACKOFF_MS, 5 * 2 ** Math.min(attempt, 6));
+  return cap / 2 + Math.random() * (cap / 2);
+};
 
 export class MongoTx implements TxHandle {
   readonly id = nextTxId();
@@ -112,6 +126,7 @@ export class MongoUnitOfWork implements UnitOfWork {
     locked: ReadonlySet<string>,
     fn: (tx: TxHandle) => Promise<T>
   ): Promise<{ result: T; tx: MongoTx }> {
+    const started = Date.now();
     for (let attempt = 1; ; attempt += 1) {
       const session = await this.conn.startSession();
       const tx = new MongoTx(ctx, locked, session);
@@ -124,10 +139,17 @@ export class MongoUnitOfWork implements UnitOfWork {
       } catch (err) {
         if (session.inTransaction()) await session.abortTransaction().catch(() => undefined);
         this.stats.aborted += 1;
-        if (hasLabel(err, 'TransientTransactionError') && attempt < MAX_ATTEMPTS) {
-          this.stats.transientRetries += 1;
-          await new Promise((r) => setTimeout(r, 5 * attempt));
-          continue;
+        if (hasLabel(err, 'TransientTransactionError')) {
+          if (Date.now() - started < RETRY_BUDGET_MS) {
+            this.stats.transientRetries += 1;
+            await new Promise((r) => setTimeout(r, backoff(attempt)));
+            continue;
+          }
+          err = new DomainConflictError(
+            'WRITE_CONFLICT',
+            'The database is busy with a concurrent change to the same records. Retry the request.',
+            409
+          );
         }
         if (err && typeof err === 'object') Object.defineProperty(err, '__vyzeTx', { value: tx, enumerable: false, configurable: true });
         throw err;
