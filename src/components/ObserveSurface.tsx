@@ -12,6 +12,7 @@ import type {
 import { CommandMetricCards } from './CommandMetricCards';
 import { DashboardCharts } from './DashboardCharts';
 import { AlertQueuePage } from './AlertQueuePage';
+import { TransactionExplorerPage } from './TransactionExplorerPage';
 import { LiveTransactionFeed, type FeedEventItem } from './LiveTransactionFeed';
 import { MultiBankMap } from './MultiBankMap';
 import {
@@ -186,6 +187,10 @@ export function ObserveSurface({
 
   if (activeNavItemId === 'alerts-events') {
     return <AlertQueuePage snapshot={snapshot} onOpenCase={(cid) => onOpenCase(cid)} />;
+  }
+
+  if (activeNavItemId === 'transactions') {
+    return <TransactionExplorerPage snapshot={snapshot} onOpenCase={onOpenCase} />;
   }
 
   // Dedicated Transactions sub-route (Transaction rows & filters belong ONLY here, never on Command Center)
@@ -424,13 +429,13 @@ export function ObserveSurface({
   //    - Right (~32% width): Triggered Alerts + Single Priority Case with prominent OPEN CASE button
   //    - Zero Live Transaction Feed on Command Center
   return (
-    <div id="observe-hero" data-testid="command-center-root" className="space-y-3">
+    <div id="observe-hero" data-testid="command-center-root" className="flex flex-col gap-3 xl:h-[calc(100dvh-var(--cc-offset,96px))] xl:min-h-[600px]">
       <CommandMetricCards
         snapshot={snapshot}
         onSelectBankScope={onSelectBankScope}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,68fr)_minmax(320px,32fr)] lg:grid-rows-[minmax(0,1fr)] gap-3.5 items-stretch xl:h-[calc(100vh-256px)] xl:min-h-[456px] xl:max-h-[672px]">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,68fr)_minmax(340px,32fr)] lg:grid-rows-[minmax(0,1fr)] gap-3 items-stretch xl:flex-1 xl:min-h-0">
         {/* MAIN 3D GEOSPATIAL RISK MAP (~68% WIDTH ON DESKTOP) */}
         <div className="min-w-0 min-h-[390px] lg:min-h-0 h-full">
           <MultiBankMap
@@ -455,7 +460,9 @@ export function ObserveSurface({
         </div>
       </div>
 
-      <DashboardCharts snapshot={snapshot} />
+      <div className="xl:h-[clamp(132px,19dvh,190px)] shrink-0">
+        <DashboardCharts snapshot={snapshot} />
+      </div>
     </div>
   );
 }

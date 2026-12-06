@@ -943,7 +943,7 @@ export default function App() {
           </div>
 
           {/* Dedicated Transactions-Page Search ONLY (Never rendered on Command Center) */}
-          {activeSurface === 'observe' && activeNavItemId === 'transactions' && (
+          {false && activeSurface === 'observe' && activeNavItemId === 'transactions' && (
             <form
               onSubmit={(e) => e.preventDefault()}
               className="hidden lg:flex flex-1 max-w-xs xl:max-w-sm relative items-center"
@@ -1165,8 +1165,11 @@ export default function App() {
                       void handleSelectCase(cid);
                       navigateTo(
                         'investigate',
-                        section === 'inv-fund-map' ? 'fund-map' : 'investigation-room',
-                        section || 'inv-top'
+                        section === 'inv-fund-map'
+                          ? 'fund-map'
+                          : section === 'case-observatory'
+                            ? 'case-observatory'
+                            : 'investigation-room'
                       );
                     }}
                     onBackToCommandCenter={() => navigateTo('observe', 'command-center')}

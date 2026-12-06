@@ -40,6 +40,14 @@ interface TransactionIntelligencePanelProps {
   onOpenCase: (caseId: string, sectionId?: string) => void;
 }
 
+function freshness(ts: string): string {
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(ts)) / 60000));
+  if (Number.isNaN(m)) return '';
+  if (m < 60) return `${m}m ago`;
+  if (m < 1440) return `${Math.round(m / 60)}h ago`;
+  return `${Math.round(m / 1440)}d ago`;
+}
+
 const SEVERITY_ORDER: Record<Severity, number> = {
   CRITICAL: 0,
   HIGH: 1,
@@ -279,7 +287,7 @@ export function TransactionIntelligencePanel({
       {/* SECTION 1: TRIGGERED ALERTS (ORDERED CRITICAL -> HIGH -> MEDIUM -> LOW) */}
       <div
         data-testid="triggered-alerts-panel"
-        className="vyze-card flex flex-col overflow-hidden shrink-0 bg-white"
+        className="vyze-card flex flex-col overflow-hidden flex-1 min-h-[92px] bg-white"
       >
         <div className="px-3.5 py-2.5 border-b border-[#E2EAF4] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -295,7 +303,7 @@ export function TransactionIntelligencePanel({
           </span>
         </div>
 
-        <div className="max-h-[192px] overflow-y-auto divide-y divide-[#EDF2F9]">
+        <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#EDF2F9]">
           {triggeredAlerts.length === 0 ? (
             <div className="p-4 text-center text-xs text-[#64748B]">
               No triggered alerts in active bank scope.
@@ -348,8 +356,20 @@ export function TransactionIntelligencePanel({
                   <div className="flex items-center justify-between gap-2 text-[10px] text-[#64748B]">
                     <span className="truncate">{alert.bankName}</span>
                     <span className="font-mono tabular-nums shrink-0">
-                      {formatShortTime(alert.timestamp)} IST
+                      {formatShortTime(alert.timestamp)} IST · {freshness(alert.timestamp)}
                     </span>
+                  </div>
+                  <div className="flex items-center gap-1 min-w-0">
+                    {(alert.alertRecord?.triggeredRules ?? []).slice(0, 2).map((r) => (
+                      <span key={r} className="truncate rounded bg-[#F4F7FC] border border-[#E2EAF4] px-1 py-px font-mono text-[9px] text-[#475569]">
+                        {r}
+                      </span>
+                    ))}
+                    {alert.caseId && (
+                      <span className="ml-auto shrink-0 rounded bg-[#EFF5FF] px-1 py-px font-mono text-[9px] font-semibold text-[#1769E0]">
+                        {snapshot.cases.find((c) => c.id === alert.caseId)?.displayCode ?? 'CASE'} · {snapshot.cases.find((c) => c.id === alert.caseId)?.status ?? 'LINKED'}
+                      </span>
+                    )}
                   </div>
                 </button>
               );
@@ -361,7 +381,7 @@ export function TransactionIntelligencePanel({
       {/* SECTION 2: SINGLE PRIORITY CASE WITH IMMEDIATELY VISIBLE OPEN CASE CTA */}
       <div
         data-testid="priority-case-panel"
-        className="vyze-card flex-1 min-h-0 flex flex-col justify-between overflow-hidden bg-white"
+        className="vyze-card shrink-0 flex flex-col overflow-hidden bg-white"
       >
         <div className="px-3.5 py-2.5 border-b border-[#E2EAF4] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5">
@@ -383,115 +403,88 @@ export function TransactionIntelligencePanel({
 
         {priorityCase ? (
           <>
-            <div className="p-3.5 flex-1 min-h-0 overflow-y-auto space-y-2.5 text-xs">
-              {/* Strict Separation: Case ID vs Related Transaction ID */}
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-lg bg-[#F8FBFF] border border-[#E2EAF4] px-2.5 py-2">
-                  <div className="text-[10px] font-medium uppercase tracking-wider text-[#64748B]">
-                    Case ID
-                  </div>
-                  <div
-                    data-testid="priority-case-id"
-                    className="font-mono text-[12.5px] font-semibold text-[#102B50] mt-0.5 truncate"
-                  >
-                    {priorityCase.id}
-                  </div>
-                </div>
-                <div className="rounded-lg bg-[#F8FBFF] border border-[#E2EAF4] px-2.5 py-2">
-                  <div className="text-[10px] font-medium uppercase tracking-wider text-[#64748B]">
-                    Related Txn ID
-                  </div>
-                  <div
-                    data-testid="priority-related-txn-id"
-                    className="font-mono text-[12.5px] font-semibold text-[#1769E0] mt-0.5 truncate"
-                  >
-                    {relatedTransaction?.id ?? 'TXN-SCOPED'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Affected Bank, Masked Account & Exposure Amount */}
-              <div className="rounded-lg border border-[#E2EAF4] px-3 py-2 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#102B50] truncate">
-                    <Building2 className="w-3.5 h-3.5 text-[#1769E0] shrink-0" aria-hidden="true" />
-                    <span className="truncate">{priorityCase.bankName}</span>
-                  </span>
-                  <span className="font-mono text-[11.5px] font-semibold text-[#102B50] shrink-0">
-                    {priorityCase.maskedAccount.replace(/^[A-Za-z]+\s+/, '')}
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 pt-1 border-t border-[#EDF2F9]">
-                  <span className="text-[11px] text-[#64748B]">Observed Exposure</span>
-                  <span
-                    data-testid="priority-case-amount"
-                    className="font-mono text-[14px] font-semibold text-[#102B50] tabular-nums"
-                  >
-                    {formatINR(priorityCase.totalObservedExposure)}
-                  </span>
-                </div>
-              </div>
-
-              {/* Short Deterministic Risk Explanation */}
-              <div className="space-y-1">
-                <div className="text-[10.5px] font-medium text-[#64748B]">
-                  Risk Explanation
-                </div>
-                <p className="text-[11.5px] text-[#334155] leading-snug line-clamp-3">
-                  {shortRiskExplanation}
-                </p>
-                {hasPromptInjectionEvidence && (
-                  <p className="text-[10.5px] text-[#B45309] bg-[#FFF8EB] border border-[#F5DAA6] rounded px-2 py-1">
-                    Untrusted memo prompt-injection text quarantined as literal evidence.
-                  </p>
-                )}
-              </div>
-
-              {/* Truthful Action State (Never claims hold executed without mock-bank receipt) */}
-              <div className="rounded-lg bg-[#F8FBFF] border border-[#E2EAF4] px-2.5 py-2 flex items-start justify-between gap-2">
+            <div className="px-3.5 py-2.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-[10px] font-medium uppercase tracking-wider text-[#64748B]">
-                    Current Action State
+                  <div data-testid="priority-case-id" className="font-mono text-[12.5px] font-semibold text-[#102B50] truncate">
+                    {priorityCase.displayCode} <span className="text-[#94A3B8] font-normal">· {priorityCase.id}</span>
                   </div>
-                  {acknowledgedReceipts.length > 0 ? (
-                    <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#10A66A]">
-                      <FileCheck2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>
-                        SIMULATED_EXECUTION · {acknowledgedReceipts[0].bankConnectorRef}
-                      </span>
-                    </div>
-                  ) : caseActions.length > 0 ? (
-                    <div className="mt-0.5 font-mono text-[11px] font-semibold text-[#B45309]">
-                      {caseActions[0].status === 'APPROVAL_REQUIRED'
-                        ? 'PROPOSED · Awaiting 4-Eyes Approval (No Hold Receipt)'
-                        : `${caseActions[0].status} · No Hold Receipt Yet`}
-                    </div>
-                  ) : (
-                    <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] font-medium text-[#475569]">
-                      <AlertTriangle
-                        className="w-3.5 h-3.5 text-[#E5A12B] shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>NO HOLD EXECUTED · {priorityCase.status}</span>
-                    </div>
-                  )}
+                  <div className="text-[11px] text-[#475569] truncate">{priorityCase.title}</div>
                 </div>
+                <div className="text-right shrink-0">
+                  <div data-testid="priority-case-amount" className="font-mono text-[14px] font-semibold text-[#102B50] tabular-nums">
+                    {formatINR(priorityCase.totalObservedExposure)}
+                  </div>
+                  <div className="text-[9.5px] text-[#64748B]">observed exposure</div>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 text-[#102B50] truncate">
+                  <Building2 className="w-3.5 h-3.5 text-[#1769E0] shrink-0" aria-hidden="true" />
+                  <span className="truncate">{priorityCase.bankName}</span>
+                  <span className="font-mono text-[#475569]">{priorityCase.maskedAccount.replace(/^[A-Za-z]+\s+/, '')}</span>
+                </span>
+                <span data-testid="priority-related-txn-id" className="font-mono text-[10.5px] text-[#1769E0] shrink-0">
+                  {relatedTransaction?.id ?? '—'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  ['Agents done', `${priorityCase.agentTasks.filter((t) => t.status === 'COMPLETED').length}/${priorityCase.agentTasks.filter((t) => t.status !== 'NOT_APPLICABLE').length}`],
+                  ['Evidence', String(priorityCase.evidenceIds.length)],
+                  ['Truth chain', `${priorityCase.truthChain.filter((t) => t.reached).length}/${priorityCase.truthChain.length}`],
+                ].map(([k, v]) => (
+                  <div key={k} className="rounded-lg bg-[#F8FBFF] border border-[#E2EAF4] px-2 py-1">
+                    <div className="text-[9.5px] text-[#64748B]">{k}</div>
+                    <div className="font-mono text-[12px] font-semibold text-[#102B50] tabular-nums">{v}</div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-[#334155] leading-snug line-clamp-2" title={shortRiskExplanation}>
+                {shortRiskExplanation}
+              </p>
+              {hasPromptInjectionEvidence && (
+                <p className="text-[10px] text-[#B45309] bg-[#FFF8EB] border border-[#F5DAA6] rounded px-2 py-0.5">
+                  Untrusted memo prompt-injection text quarantined as literal evidence.
+                </p>
+              )}
+              <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-semibold">
+                {acknowledgedReceipts.length > 0 ? (
+                  <span className="inline-flex items-center gap-1 text-[#10A66A]">
+                    <FileCheck2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    SIMULATED_EXECUTION · {acknowledgedReceipts[0].bankConnectorRef}
+                  </span>
+                ) : caseActions.length > 0 ? (
+                  <span className="text-[#B45309]">
+                    {caseActions[0].status === 'APPROVAL_REQUIRED' ? 'PROPOSED · awaiting 4-eyes approval' : `${caseActions[0].status} · no hold receipt yet`}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[#475569]">
+                    <AlertTriangle className="w-3.5 h-3.5 text-[#E5A12B] shrink-0" aria-hidden="true" />
+                    NO HOLD EXECUTED · {priorityCase.status}
+                  </span>
+                )}
               </div>
             </div>
 
             {/* Pinned Prominent CTA — Always visible above the fold at 1440x900 */}
-            <div className="px-3.5 py-2.5 border-t border-[#E2EAF4] bg-[#F8FBFF] shrink-0">
+            <div className="px-3.5 py-2 border-t border-[#E2EAF4] bg-[#F8FBFF] shrink-0 flex gap-2">
               <button
                 type="button"
                 data-testid="open-priority-case-btn"
                 onClick={() => onOpenCase(priorityCase.id, 'inv-top')}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#1769E0] hover:bg-[#1358BF] text-white text-xs font-semibold tracking-wide shadow-xs transition-colors"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#1769E0] hover:bg-[#1358BF] text-white text-xs font-semibold tracking-wide shadow-xs transition-colors"
               >
                 <span>OPEN CASE</span>
-                <span className="font-mono text-[11px] opacity-90">
-                  ({priorityCase.id})
-                </span>
+                
                 <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenCase(priorityCase.id, 'inv-fund-map')}
+                className="inline-flex items-center px-3 rounded-lg border border-[#D4E3FA] bg-white text-[11px] font-semibold text-[#1769E0] hover:bg-[#EFF5FF]"
+              >
+                Fund map
               </button>
             </div>
           </>

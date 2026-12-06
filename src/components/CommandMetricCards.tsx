@@ -1,47 +1,94 @@
-import {
-  ArrowLeftRight,
-  Building2,
-  Clock,
-  FolderKanban,
-  ShieldAlert,
-} from 'lucide-react';
-import type { BankScope, WorkspaceSnapshot } from '../domain/types';
-import { formatCompactINR } from '../domain/types';
+import type { ReactNode } from 'react';
+import { ArrowLeftRight, Building2, Clock, FolderKanban, ShieldAlert } from 'lucide-react';
+import type { BankScope, Severity, WorkspaceSnapshot } from '../domain/types';
+import { formatCompactINR, paiseBigInt } from '../domain/types';
 
 interface CommandMetricCardsProps {
   snapshot: WorkspaceSnapshot;
   onSelectBankScope?: (scope: BankScope) => void;
 }
 
-export function CommandMetricCards({
-  snapshot,
-  onSelectBankScope,
-}: CommandMetricCardsProps) {
-  const allVisibleTxs = [
-    ...snapshot.transactions,
-    ...snapshot.partnerFeedTransactions,
-  ];
-  const flaggedTxCount = allVisibleTxs.filter(
-    (t) => t.riskDisposition === 'HOLD_RECOMMENDED' || t.riskDisposition === 'REVIEW'
-  ).length;
+const SEV: Array<{ s: Severity; c: string; l: string }> = [
+  { s: 'CRITICAL', c: '#E53945', l: 'Crit' },
+  { s: 'HIGH', c: '#F97316', l: 'High' },
+  { s: 'MEDIUM', c: '#E5A12B', l: 'Med' },
+  { s: 'LOW', c: '#38BDF8', l: 'Low' },
+];
 
-  const openCases = snapshot.cases.filter(
-    (c) => c.status !== 'CLOSED' && c.status !== 'RESOLVED'
+function Card({
+  testId,
+  label,
+  icon,
+  iconTone,
+  value,
+  unit,
+  children,
+  onClick,
+}: {
+  testId: string;
+  label: string;
+  icon: ReactNode;
+  iconTone: string;
+  value: ReactNode;
+  unit?: ReactNode;
+  children: ReactNode;
+  onClick?: () => void;
+}) {
+  const Tag = onClick ? 'button' : 'div';
+  return (
+    <Tag
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      data-testid={testId}
+      className="vyze-card px-3.5 py-2.5 flex flex-col gap-1.5 text-left min-w-0 hover:border-[#C6DCF9] transition-colors"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11.5px] font-medium text-[#64748B] truncate">{label}</span>
+        <span className={`w-6 h-6 rounded-md inline-flex items-center justify-center shrink-0 ${iconTone}`}>{icon}</span>
+      </div>
+      <div className="flex items-baseline gap-2 min-w-0">
+        <span className="font-mono text-[22px] leading-none font-semibold tabular-nums text-[#102B50]">{value}</span>
+        {unit && <span className="text-[11px] text-[#64748B] truncate">{unit}</span>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </Tag>
   );
-  const totalObservedExposurePaise = openCases.reduce(
-    (acc, c) => acc + BigInt(c.totalObservedExposure.paise),
-    0n
+}
+
+function StackBar({ parts }: { parts: Array<{ v: number; c: string; title: string }> }) {
+  const total = parts.reduce((s, p) => s + p.v, 0);
+  return (
+    <div className="flex h-1.5 w-full rounded-full overflow-hidden bg-[#EDF2F9]" role="img" aria-label={parts.map((p) => `${p.title} ${p.v}`).join(', ')}>
+      {total > 0 && parts.map((p) => (p.v > 0 ? <span key={p.title} title={`${p.title}: ${p.v}`} style={{ width: `${(p.v / total) * 100}%`, background: p.c }} /> : null))}
+    </div>
   );
+}
 
-  const pendingActionsCount = snapshot.actions.filter(
-    (a) =>
-      a.status === 'PROPOSED' ||
-      a.status === 'APPROVAL_REQUIRED' ||
-      a.status === 'APPROVED' ||
-      a.status === 'AUTO_PERMITTED'
-  ).length;
+/** Five Command Center KPIs. Every number is derived from the tenant-scoped snapshot. */
+export function CommandMetricCards({ snapshot, onSelectBankScope }: CommandMetricCardsProps) {
+  const txs = [...snapshot.transactions, ...snapshot.partnerFeedTransactions];
+  const disp = { ALLOW: 0, REVIEW: 0, HOLD_RECOMMENDED: 0 };
+  let valuePaise = 0n;
+  for (const t of txs) {
+    disp[t.riskDisposition] += 1;
+    valuePaise += paiseBigInt(t.amount);
+  }
 
-  const connectedBankNames = snapshot.connectedBanks.map((b) => b.shortName).join(' · ');
+  const sevCounts: Record<Severity, number> = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
+  for (const a of snapshot.alerts) sevCounts[a.severity] += 1;
+  const unacked = snapshot.alerts.filter((a) => !a.acknowledged).length;
+
+  const openCases = snapshot.cases.filter((c) => c.status !== 'CLOSED' && c.status !== 'RESOLVED');
+  const exposure = openCases.reduce((acc, c) => acc + paiseBigInt(c.totalObservedExposure), 0n);
+  const investigating = openCases.filter((c) => c.status === 'INVESTIGATING' || c.status === 'NEW').length;
+  const awaiting = openCases.length - investigating;
+
+  const awaitingApproval = snapshot.actions.filter((a) => a.status === 'APPROVAL_REQUIRED' || a.status === 'PROPOSED' || a.status === 'POLICY_EVALUATED').length;
+  const approved = snapshot.actions.filter((a) => a.status === 'APPROVED' || a.status === 'AUTO_PERMITTED').length;
+  const receipts = snapshot.actions.filter((a) => a.status === 'ACKNOWLEDGED' || a.status === 'REQUESTED').length;
+  const pending = awaitingApproval + approved;
+
+  const banks = snapshot.connectedBanks;
 
   return (
     <section
@@ -49,144 +96,101 @@ export function CommandMetricCards({
       data-testid="command-metric-cards"
       className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3"
     >
-      {/* 1. Total Transactions */}
-      <div
-        data-testid="metric-total-transactions"
-        className="vyze-card px-4 py-3 flex flex-col justify-between min-h-[84px]"
+      <Card
+        testId="metric-total-transactions"
+        label="Total Transactions"
+        icon={<ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />}
+        iconTone="bg-[#EFF5FF] text-[#1769E0]"
+        value={txs.length.toLocaleString('en-IN')}
+        unit={`${formatCompactINR(valuePaise)} · +${snapshot.auxiliaryEvents.length} aux`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[#64748B]">Total Transactions</span>
-          <span className="w-6 h-6 rounded-md bg-[#EFF5FF] text-[#1769E0] inline-flex items-center justify-center shrink-0">
-            <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </span>
+        <StackBar
+          parts={[
+            { v: disp.ALLOW, c: '#38BDF8', title: 'Allowed' },
+            { v: disp.REVIEW, c: '#E5A12B', title: 'Review' },
+            { v: disp.HOLD_RECOMMENDED, c: '#E53945', title: 'Hold' },
+          ]}
+        />
+        <div className="mt-1 flex justify-between font-mono text-[10px] text-[#64748B]">
+          <span>{disp.ALLOW} allow</span>
+          <span className="text-[#A16207]">{disp.REVIEW} review</span>
+          <span className="text-[#E53945]">{disp.HOLD_RECOMMENDED} hold</span>
         </div>
-        <div className="mt-1.5 flex items-baseline justify-between gap-2">
-          <span className="font-mono text-[22px] font-semibold tabular-nums text-[#1769E0] leading-none">
-            {snapshot.financialTransactionCount.toLocaleString('en-IN')}
-          </span>
-          <span className="font-mono text-[11px] font-medium text-[#64748B] whitespace-nowrap">
-            +{snapshot.auxiliaryEventCount} aux
-          </span>
-        </div>
-        <div className="mt-1.5 text-[11px] text-[#64748B] truncate">
-          {snapshot.scenarioTier === 'P0'
-            ? 'P0 · Vaigai single-bank scope'
-            : snapshot.activeBankScope === 'ALL_AUTHORIZED'
-              ? `P1 · ${snapshot.connectedBanks.length}-bank authorized scope`
-              : `P1 · Isolated ${snapshot.connectedBanks[0]?.shortName ?? 'bank'} scope`}
-        </div>
-      </div>
+      </Card>
 
-      {/* 2. Active Alerts */}
-      <div
-        data-testid="metric-active-alerts"
-        className="vyze-card px-4 py-3 flex flex-col justify-between min-h-[84px]"
+      <Card
+        testId="metric-active-alerts"
+        label="Active Alerts"
+        icon={<ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />}
+        iconTone="bg-[#FDECEE] text-[#E53945]"
+        value={snapshot.alerts.length}
+        unit={`${unacked} unacknowledged`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[#64748B]">Active Alerts</span>
-          <span className="w-6 h-6 rounded-md bg-[#FEF2F3] text-[#E53945] inline-flex items-center justify-center shrink-0">
-            <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-          </span>
+        <div className="grid grid-cols-4 gap-1">
+          {SEV.map(({ s, c, l }) => (
+            <div key={s} className="rounded-md bg-[#F8FBFF] border border-[#E2EAF4] px-1 py-0.5 text-center" title={`${s}: ${sevCounts[s]}`}>
+              <div className="font-mono text-[11px] font-semibold tabular-nums" style={{ color: sevCounts[s] ? c : '#94A3B8' }}>
+                {sevCounts[s]}
+              </div>
+              <div className="text-[9px] text-[#64748B] leading-none">{l}</div>
+            </div>
+          ))}
         </div>
-        <div className="mt-1.5 flex items-baseline justify-between gap-2">
-          <span className="font-mono text-[22px] font-semibold tabular-nums text-[#1769E0] leading-none">
-            {snapshot.alerts.length}
-          </span>
-          {snapshot.alerts.length > 0 ? (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#E53945] whitespace-nowrap">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#E53945]" />
-              Attention
+      </Card>
+
+      <Card
+        testId="metric-open-cases"
+        label="Open Cases"
+        icon={<FolderKanban className="w-3.5 h-3.5" aria-hidden="true" />}
+        iconTone="bg-[#F3F0FC] text-[#8064D8]"
+        value={openCases.length}
+        unit={`${formatCompactINR(exposure)} exposure`}
+      >
+        <StackBar
+          parts={[
+            { v: investigating, c: '#1769E0', title: 'Investigating' },
+            { v: awaiting, c: '#E5A12B', title: 'Awaiting action/customer' },
+          ]}
+        />
+        <div className="mt-1 flex justify-between font-mono text-[10px] text-[#64748B]">
+          <span className="text-[#1769E0]">{investigating} investigating</span>
+          <span>{awaiting} awaiting</span>
+        </div>
+      </Card>
+
+      <Card
+        testId="metric-pending-actions"
+        label="Pending Actions"
+        icon={<Clock className="w-3.5 h-3.5" aria-hidden="true" />}
+        iconTone="bg-[#FDF6E3] text-[#A16207]"
+        value={pending}
+        unit={`${receipts} receipt${receipts === 1 ? '' : 's'}`}
+      >
+        <div className="flex items-center gap-1.5 font-mono text-[10px]">
+          <span className="rounded bg-[#FDF6E3] text-[#A16207] px-1.5 py-0.5">{awaitingApproval} need 4-eyes</span>
+          <span className="rounded bg-[#E8F7F0] text-[#0B7A50] px-1.5 py-0.5">{approved} approved</span>
+        </div>
+      </Card>
+
+      <Card
+        testId="metric-connected-banks"
+        label="Connected Banks"
+        icon={<Building2 className="w-3.5 h-3.5" aria-hidden="true" />}
+        iconTone="bg-[#E8F7F0] text-[#10A66A]"
+        value={banks.length}
+        unit={banks.length > 1 ? 'multi-bank scope' : 'single-bank scope'}
+        onClick={banks.length > 1 ? () => onSelectBankScope?.('ALL_AUTHORIZED') : undefined}
+      >
+        <div className="flex flex-wrap gap-1">
+          {banks.map((b) => (
+            <span key={b.id} className="inline-flex items-center gap-1 rounded-md border border-[#E2EAF4] bg-[#F8FBFF] px-1.5 py-0.5 text-[10px] text-[#102B50]" title={`${b.name} · ${b.transactionCount} txns · ${b.flaggedCount} flagged`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${b.status === 'LIVE' ? 'bg-[#10A66A]' : 'bg-[#1769E0]'}`} />
+              {b.shortName}
+              <span className="font-mono text-[#64748B]">{b.flaggedCount}</span>
             </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#10A66A] whitespace-nowrap">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#10A66A]" />
-              Clear
-            </span>
-          )}
+          ))}
         </div>
-        <div className="mt-1.5 text-[11px] text-[#64748B] truncate">
-          {flaggedTxCount} flagged risk signal{flaggedTxCount === 1 ? '' : 's'}
-        </div>
-      </div>
-
-      {/* 3. Open Cases */}
-      <div
-        data-testid="metric-open-cases"
-        className="vyze-card px-4 py-3 flex flex-col justify-between min-h-[84px]"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[#64748B]">Open Cases</span>
-          <span className="w-6 h-6 rounded-md bg-[#EFF5FF] text-[#1769E0] inline-flex items-center justify-center shrink-0">
-            <FolderKanban className="w-3.5 h-3.5" aria-hidden="true" />
-          </span>
-        </div>
-        <div className="mt-1.5 flex items-baseline justify-between gap-2">
-          <span className="font-mono text-[22px] font-semibold tabular-nums text-[#1769E0] leading-none">
-            {openCases.length}
-          </span>
-          <span className="font-mono text-[11px] font-medium text-[#102B50] tabular-nums whitespace-nowrap">
-            {openCases.length > 0 ? formatCompactINR(totalObservedExposurePaise) : '₹0.00'}
-          </span>
-        </div>
-        <div className="mt-1.5 text-[11px] text-[#64748B] truncate">
-          {openCases[0]
-            ? `${openCases[0].id} · ${openCases[0].status}`
-            : 'No unresolved cases'}
-        </div>
-      </div>
-
-      {/* 4. Pending Actions */}
-      <div
-        data-testid="metric-pending-actions"
-        className="vyze-card px-4 py-3 flex flex-col justify-between min-h-[84px]"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[#64748B]">Pending Actions</span>
-          <span className="w-6 h-6 rounded-md bg-[#FFF8EB] text-[#E5A12B] inline-flex items-center justify-center shrink-0">
-            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-          </span>
-        </div>
-        <div className="mt-1.5 flex items-baseline justify-between gap-2">
-          <span className="font-mono text-[22px] font-semibold tabular-nums text-[#1769E0] leading-none">
-            {pendingActionsCount}
-          </span>
-          <span className="font-mono text-[11px] font-medium text-[#64748B] whitespace-nowrap">
-            {snapshot.receipts.length} receipt{snapshot.receipts.length === 1 ? '' : 's'}
-          </span>
-        </div>
-        <div className="mt-1.5 text-[11px] text-[#64748B] truncate">
-          {snapshot.receipts.length === 0
-            ? 'No hold executed yet'
-            : `${snapshot.receipts.length} simulated receipt`}
-        </div>
-      </div>
-
-      {/* 5. Connected Banks */}
-      <button
-        type="button"
-        data-testid="metric-connected-banks"
-        onClick={() => onSelectBankScope?.('ALL_AUTHORIZED')}
-        className="vyze-card px-4 py-3 flex flex-col justify-between min-h-[84px] text-left hover:border-[#1769E0]/40 transition-colors col-span-2 md:col-span-1"
-      >
-        <div className="flex items-center justify-between gap-2 w-full">
-          <span className="text-xs font-medium text-[#64748B]">Connected Banks</span>
-          <span className="w-6 h-6 rounded-md bg-[#ECFDF5] text-[#10A66A] inline-flex items-center justify-center shrink-0">
-            <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
-          </span>
-        </div>
-        <div className="mt-1.5 flex items-baseline justify-between gap-2 w-full">
-          <span className="font-mono text-[22px] font-semibold tabular-nums text-[#1769E0] leading-none">
-            {snapshot.connectedBanks.length}
-          </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#10A66A] whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#10A66A]" />
-            Healthy
-          </span>
-        </div>
-        <div className="mt-1.5 text-[11px] text-[#64748B] truncate w-full" title={connectedBankNames}>
-          {connectedBankNames || snapshot.actor.bankName}
-        </div>
-      </button>
+      </Card>
     </section>
   );
 }

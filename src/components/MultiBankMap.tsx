@@ -244,7 +244,37 @@ function elevationAt(lng: number, lat: number): number {
   return Math.max(0, 0.12 + n * 0.32 + himalaya + karakoram + westernGhats + easternGhats + deccan + aravalli + northeast + plains);
 }
 
-/** Hill-shaded night relief texture (dark slate lowlands, lit ridges, faint cyan contour lines). */
+// Major cities (approximate public coordinates) used only to paint the night-lights / road layer.
+const LIGHT_CITIES: Array<[number, number, number]> = [
+  // [lng, lat, weight]
+  [77.21, 28.61, 1.0], [72.88, 19.08, 1.0], [77.59, 12.97, 0.9], [80.27, 13.08, 0.9], [88.36, 22.57, 0.9],
+  [78.49, 17.39, 0.85], [73.86, 18.52, 0.7], [72.57, 23.02, 0.7], [75.79, 26.91, 0.6], [80.95, 26.85, 0.6],
+  [75.86, 22.72, 0.5], [77.41, 23.26, 0.5], [79.09, 21.15, 0.5], [85.14, 25.6, 0.5], [85.82, 20.3, 0.45],
+  [76.27, 9.93, 0.45], [76.96, 11.0, 0.45], [78.12, 9.93, 0.4], [83.3, 17.69, 0.45], [91.74, 26.14, 0.45],
+  [74.87, 31.63, 0.4], [76.78, 30.73, 0.45], [73.02, 26.24, 0.35], [70.8, 22.3, 0.35], [72.83, 21.17, 0.5],
+  [80.33, 26.45, 0.45], [83.0, 25.32, 0.4], [86.18, 22.8, 0.35], [81.63, 21.25, 0.35], [74.12, 15.5, 0.3],
+  [75.34, 31.33, 0.3], [94.9, 27.48, 0.25], [93.94, 24.81, 0.25], [79.13, 12.92, 0.3], [79.83, 11.94, 0.3],
+];
+// Highway skeleton between those cities (indices into LIGHT_CITIES).
+const LIGHT_ROADS: Array<[number, number]> = [
+  [0, 7], [7, 6 + 0], [0, 9], [9, 25], [25, 26], [26, 13], [13, 4], [4, 14], [14, 18], [18, 5], [5, 2], [2, 3], [3, 33], [33, 34],
+  [34, 17], [17, 15], [15, 16], [16, 2], [2, 6], [6, 1], [1, 24], [24, 7], [7, 22], [22, 23], [23, 24], [1, 29], [29, 2],
+  [0, 21], [21, 20], [21, 30], [0, 8], [8, 11], [11, 12], [12, 5], [12, 28], [28, 14], [8, 10], [10, 11], [10, 1], [4, 19],
+  [19, 31], [19, 32], [4, 27], [27, 13], [28, 18], [3, 18], [9, 8], [12, 6], [16, 17],
+];
+// Simplified river courses (lng, lat polylines) for the blue drainage lines.
+const LIGHT_RIVERS: number[][][] = [
+  [[78.9, 30.9], [78.3, 29.9], [79.6, 27.6], [80.3, 26.5], [81.9, 25.4], [83.0, 25.3], [85.1, 25.6], [87.3, 25.2], [88.2, 24.2], [88.9, 22.2]],
+  [[95.4, 27.8], [93.9, 26.8], [92.0, 26.3], [90.6, 26.2], [89.8, 25.4], [89.9, 24.0]],
+  [[73.6, 19.9], [76.0, 19.3], [78.6, 18.9], [80.3, 18.3], [81.8, 16.9], [82.3, 16.6]],
+  [[73.7, 18.0], [75.7, 16.6], [77.9, 16.3], [80.6, 16.2], [81.0, 15.8]],
+  [[81.6, 22.7], [79.9, 23.0], [77.5, 22.6], [75.0, 22.1], [73.0, 21.7]],
+  [[77.3, 30.5], [77.2, 28.6], [78.0, 27.2], [79.4, 26.0], [81.9, 25.4]],
+];
+
+/** Natural relief texture after the reference plate: desert west, forested ghats and north-east,
+ *  snow on the Himalaya, hill-shading from the north-west. Roads and city lights go to a separate
+ *  emissive map so they glow at night without tinting the land. */
 function getIndiaReliefTexture(size: number): THREE.CanvasTexture {
   if (cachedReliefTexture) return cachedReliefTexture;
   const canvas = document.createElement('canvas');
@@ -261,17 +291,25 @@ function getIndiaReliefTexture(size: number): THREE.CanvasTexture {
       elev[y * size + x] = elevationAt(lng, lat);
     }
   }
-  // Light from the north-west, like a classic shaded-relief plate.
   const lx = -0.62;
   const ly = -0.55;
   const lz = 0.56;
+  const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * Math.max(0, Math.min(1, t)));
+  const DESERT = [176, 150, 112];
+  const DRY = [128, 112, 82];
+  const PLAIN = [96, 100, 66];
+  const FOREST = [46, 74, 40];
+  const ROCK = [112, 100, 88];
+  const SNOW = [236, 240, 246];
   for (let y = 0; y < size; y++) {
+    const lat = maxLat - (y / (size - 1)) * (maxLat - minLat);
     for (let x = 0; x < size; x++) {
+      const lng = minLng + (x / (size - 1)) * (maxLng - minLng);
       const i = y * size + x;
       const e = elev[i];
       const ex = elev[y * size + Math.min(size - 1, x + 1)] - elev[y * size + Math.max(0, x - 1)];
       const ey = elev[Math.min(size - 1, y + 1) * size + x] - elev[Math.max(0, y - 1) * size + x];
-      const k = 26;
+      const k = 30;
       let nx = -ex * k;
       let ny = -ey * k;
       let nz = 1;
@@ -281,38 +319,120 @@ function getIndiaReliefTexture(size: number): THREE.CanvasTexture {
       nz /= len;
       const shade = Math.max(0, nx * lx + ny * ly + nz * lz);
       const h = Math.min(1, e / 1.45);
-      // Base ramp: deep slate plains -> blue-grey uplands -> pale snowy ridges.
-      let r = 20 + h * 70;
-      let g = 34 + h * 82;
-      let b = 52 + h * 96;
-      if (h > 0.72) {
-        const snow = (h - 0.72) / 0.28;
-        r += snow * 120;
-        g += snow * 118;
-        b += snow * 105;
-      }
-      const lit = 0.35 + shade * 0.95;
-      r *= lit;
-      g *= lit;
-      b *= lit;
-      // Faint contour lines every 0.12 of elevation, tinted cyan.
-      const band = (e / 0.12) % 1;
-      if (band < 0.05) {
-        r += 6;
-        g += 22;
-        b += 30;
-      }
-      img.data[i * 4] = Math.min(255, r);
-      img.data[i * 4 + 1] = Math.min(255, g);
-      img.data[i * 4 + 2] = Math.min(255, b);
+      const n = fbm(lng * 2.4, lat * 2.4);
+      // Biome weights from geography: Thar desert (west), wet forests (ghats, north-east, east), plains elsewhere.
+      const desert = gauss(lng - 71.5, 3.2) * gauss(lat - 26.5, 3.6);
+      const wet =
+        gauss(lng - (73.6 + (20 - lat) * 0.22), 1.1) * (lat < 21 ? 1 : 0) +
+        gauss(lat - 25.5, 2.4) * (lng > 89 ? 1 : 0) +
+        gauss(lng - 82.5, 3) * gauss(lat - 21, 3) * 0.7 +
+        gauss(lat - 29.5, 1.2) * (lng > 76 && lng < 89 ? 0.8 : 0);
+      let col = mix(PLAIN, DRY, 0.35 + (n - 0.5) * 0.9);
+      col = mix(col, FOREST, wet * (0.75 + n * 0.4));
+      col = mix(col, DESERT, desert * 1.3);
+      col = mix(col, ROCK, (h - 0.45) / 0.25);
+      col = mix(col, SNOW, (h - 0.7) / 0.18);
+      const lit = 0.32 + shade * 0.92;
+      img.data[i * 4] = Math.min(255, col[0] * lit);
+      img.data[i * 4 + 1] = Math.min(255, col[1] * lit);
+      img.data[i * 4 + 2] = Math.min(255, col[2] * lit);
       img.data[i * 4 + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
+  const px = (lng: number, lat: number): [number, number] => [
+    ((lng - minLng) / (maxLng - minLng)) * size,
+    ((maxLat - lat) / (maxLat - minLat)) * size,
+  ];
+  // Rivers: thin desaturated blue.
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(92, 150, 205, 0.85)';
+  ctx.lineWidth = Math.max(1, size / 700);
+  for (const river of LIGHT_RIVERS) {
+    ctx.beginPath();
+    river.forEach(([lng, lat], j) => (j === 0 ? ctx.moveTo(...px(lng, lat)) : ctx.lineTo(...px(lng, lat))));
+    ctx.stroke();
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  // ExtrudeGeometry caps carry shape-space UVs; map that space onto the texture window.
+  applyReliefUv(tex);
+  cachedReliefTexture = tex;
+  return tex;
+}
+
+let cachedLightsTexture: THREE.CanvasTexture | null = null;
+/** Night-lights emissive layer: golden highways (slightly meandering) and city glows. */
+function getIndiaLightsTexture(size: number): THREE.CanvasTexture {
+  if (cachedLightsTexture) return cachedLightsTexture;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, size, size);
+  const { minLng, maxLng, minLat, maxLat } = RELIEF_BOUNDS;
+  const px = (lng: number, lat: number): [number, number] => [
+    ((lng - minLng) / (maxLng - minLng)) * size,
+    ((maxLat - lat) / (maxLat - minLat)) * size,
+  ];
+  ctx.lineCap = 'round';
+  // Faint secondary road mesh from noise-jittered links between nearby cities.
+  const drawRoad = (a: number[], b: number[], width: number, alpha: number) => {
+    const [x0, y0] = px(a[0], a[1]);
+    const [x1, y1] = px(b[0], b[1]);
+    const mx = (x0 + x1) / 2 + (hash2(x0, y1) - 0.5) * Math.hypot(x1 - x0, y1 - y0) * 0.18;
+    const my = (y0 + y1) / 2 + (hash2(y0, x1) - 0.5) * Math.hypot(x1 - x0, y1 - y0) * 0.18;
+    ctx.strokeStyle = `rgba(255, 196, 92, ${alpha})`;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(mx, my, x1, y1);
+    ctx.stroke();
+  };
+  for (let i = 0; i < LIGHT_CITIES.length; i++) {
+    for (let j = i + 1; j < LIGHT_CITIES.length; j++) {
+      const d = Math.hypot(LIGHT_CITIES[i][0] - LIGHT_CITIES[j][0], LIGHT_CITIES[i][1] - LIGHT_CITIES[j][1]);
+      if (d < 4.2) drawRoad(LIGHT_CITIES[i], LIGHT_CITIES[j], Math.max(0.5, size / 2200), 0.16);
+    }
+  }
+  for (const [a, b] of LIGHT_ROADS) {
+    if (LIGHT_CITIES[a] && LIGHT_CITIES[b]) drawRoad(LIGHT_CITIES[a], LIGHT_CITIES[b], Math.max(0.8, size / 1000), 0.62);
+  }
+  // Scattered town lights, denser in the plains and near cities.
+  for (let t = 0; t < 6000; t++) {
+    const lng = minLng + hash2(t, 1.7) * (maxLng - minLng);
+    const lat = minLat + hash2(3.1, t) * (maxLat - minLat);
+    const near = LIGHT_CITIES.reduce((m, c) => Math.max(m, gauss(Math.hypot(c[0] - lng, c[1] - lat), 1.6) * c[2]), 0);
+    if (hash2(t, t * 0.37) > 0.25 + near * 0.7 || elevationAt(lng, lat) > 1.0) continue;
+    const [x, y] = px(lng, lat);
+    ctx.fillStyle = `rgba(255, 210, 130, ${0.25 + near * 0.6})`;
+    ctx.fillRect(x, y, Math.max(1, size / 900), Math.max(1, size / 900));
+  }
+  // City glows.
+  for (const [lng, lat, w] of LIGHT_CITIES) {
+    const [x, y] = px(lng, lat);
+    const r = (size / 80) * (0.6 + w);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255, 236, 190, 1)');
+    g.addColorStop(0.25, 'rgba(255, 196, 100, 0.75)');
+    g.addColorStop(1, 'rgba(255, 160, 60, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  applyReliefUv(tex);
+  cachedLightsTexture = tex;
+  return tex;
+}
+
+/** ExtrudeGeometry caps carry shape-space UVs; map that space onto the lng/lat texture window. */
+function applyReliefUv(tex: THREE.Texture) {
+  const { minLng, maxLng, minLat, maxLat } = RELIEF_BOUNDS;
   const cosLat = Math.cos((INDIA_CENTER_LAT * Math.PI) / 180);
   const sx0 = (minLng - INDIA_CENTER_LNG) * TERRAIN_SCALE_X * cosLat;
   const sx1 = (maxLng - INDIA_CENTER_LNG) * TERRAIN_SCALE_X * cosLat;
@@ -320,8 +440,6 @@ function getIndiaReliefTexture(size: number): THREE.CanvasTexture {
   const sy1 = (maxLat - INDIA_CENTER_LAT) * TERRAIN_SCALE_Z;
   tex.repeat.set(1 / (sx1 - sx0), 1 / (sy1 - sy0));
   tex.offset.set(-sx0 / (sx1 - sx0), -sy0 / (sy1 - sy0));
-  cachedReliefTexture = tex;
-  return tex;
 }
 
 /** Builds the night-mode extruded South Asia terrain: shaded relief top, glowing layered rim. */
@@ -329,7 +447,7 @@ function buildRaisedIndiaTerrainGroup(compact: boolean): THREE.Group {
   const group = new THREE.Group();
 
   const seaGeo = new THREE.PlaneGeometry(120, 110);
-  const seaMat = new THREE.MeshStandardMaterial({ color: 0x030b17, roughness: 0.95, metalness: 0.05 });
+  const seaMat = new THREE.MeshStandardMaterial({ color: 0x1b2533, roughness: 0.6, metalness: 0.15 });
   const seaMesh = new THREE.Mesh(seaGeo, seaMat);
   seaMesh.rotation.x = -Math.PI / 2;
   seaMesh.position.y = -0.04;
@@ -345,32 +463,27 @@ function buildRaisedIndiaTerrainGroup(compact: boolean): THREE.Group {
   group.add(
     new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints(gridPts),
-      new THREE.LineBasicMaterial({ color: 0x1b4a6e, transparent: true, opacity: 0.22 })
+      new THREE.LineBasicMaterial({ color: 0x2a3646, transparent: true, opacity: 0.0 })
     )
   );
 
   const relief = getIndiaReliefTexture(compact ? 512 : 1024);
   const indiaTopMat = new THREE.MeshStandardMaterial({
     map: relief,
-    roughness: 0.82,
-    metalness: 0.12,
-    emissive: 0x071a2c,
-    emissiveIntensity: 0.6,
+    emissiveMap: getIndiaLightsTexture(compact ? 1024 : 2048),
+    emissive: 0xffffff,
+    emissiveIntensity: 1.25,
+    roughness: 0.88,
+    metalness: 0.04,
   });
-  const indiaSideMat = new THREE.MeshStandardMaterial({
-    color: 0x0b6f8f,
-    emissive: 0x17c8ee,
-    emissiveIntensity: 0.55,
-    roughness: 0.4,
-    metalness: 0.3,
-  });
+  const indiaSideMat = new THREE.MeshStandardMaterial({ color: 0x5a4e40, roughness: 0.92, metalness: 0.02 });
   const neighborTopMat = new THREE.MeshStandardMaterial({
     map: relief,
-    color: 0x3a4a5e,
-    roughness: 0.9,
-    metalness: 0.05,
+    color: 0x6c6f74,
+    roughness: 0.95,
+    metalness: 0.0,
   });
-  const neighborSideMat = new THREE.MeshStandardMaterial({ color: 0x0a1a2c, roughness: 0.8, metalness: 0.1 });
+  const neighborSideMat = new THREE.MeshStandardMaterial({ color: 0x2e3238, roughness: 0.9, metalness: 0.0 });
 
   const cosLat = Math.cos((INDIA_CENTER_LAT * Math.PI) / 180);
   const features = (southAsia50m as unknown as { features: GeoFeature[] }).features;
@@ -416,19 +529,14 @@ function buildRaisedIndiaTerrainGroup(compact: boolean): THREE.Group {
 
       if (isIndia) {
         // Layered neon rim: crisp top edge, two echoes down the wall and a wide floor halo.
-        const layers: Array<[number, number, number]> = [
-          [0.79, 1.0, 0x7af3ff],
-          [0.5, 0.55, 0x38e1ff],
-          [0.24, 0.45, 0x1fb8e0],
-          [0.02, 0.9, 0x38e1ff],
-        ];
+        const layers: Array<[number, number, number]> = [[0.79, 0.35, 0xffd9a0]];
         for (const [y, op, col] of layers) {
           const pts = poly[0].map(([lng, lat]) => latLngToTerrain3D(lat, lng, y));
           group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), rimMat(op, col)));
         }
       } else {
         const pts = poly[0].map(([lng, lat]) => latLngToTerrain3D(lat, lng, 0.27));
-        group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), rimMat(0.28, 0x2a6f99)));
+        group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), rimMat(0.12, 0x8a8f96)));
       }
     }
   }
@@ -438,8 +546,8 @@ function buildRaisedIndiaTerrainGroup(compact: boolean): THREE.Group {
   glowCanvas.width = glowCanvas.height = 256;
   const gctx = glowCanvas.getContext('2d')!;
   const rg = gctx.createRadialGradient(128, 128, 10, 128, 128, 128);
-  rg.addColorStop(0, 'rgba(40, 200, 255, 0.28)');
-  rg.addColorStop(0.55, 'rgba(20, 120, 200, 0.10)');
+  rg.addColorStop(0, 'rgba(120, 140, 170, 0.16)');
+  rg.addColorStop(0.55, 'rgba(60, 80, 110, 0.06)');
   rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
   gctx.fillStyle = rg;
   gctx.fillRect(0, 0, 256, 256);
@@ -646,7 +754,7 @@ export function MultiBankMap({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.05;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -655,8 +763,8 @@ export function MultiBankMap({
     rendererRef.current = renderer;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x020814);
-    if (viewMode !== 'global') scene.fog = new THREE.Fog(0x020814, 38, 78);
+    scene.background = new THREE.Color(0x121821);
+    if (viewMode !== 'global') scene.fog = new THREE.Fog(0x121821, 40, 82);
     const compact = container.clientWidth < 640;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
@@ -703,11 +811,11 @@ export function MultiBankMap({
     controls.addEventListener('start', cancelAutoFlight);
 
     // Night command-room lighting: cool sky fill, low north-west key for relief, cyan rim.
-    scene.add(new THREE.HemisphereLight(0x9cc9ff, 0x020814, 0.7));
-    const dirLight = new THREE.DirectionalLight(0xdbeaff, 1.7);
+    scene.add(new THREE.HemisphereLight(0xc9d6e6, 0x1a1410, 0.55));
+    const dirLight = new THREE.DirectionalLight(0xfff1dc, 1.9);
     dirLight.position.set(-20, 26, -14);
     scene.add(dirLight);
-    const rimLight = new THREE.DirectionalLight(0x38e1ff, 0.6);
+    const rimLight = new THREE.DirectionalLight(0x8fa6c2, 0.35);
     rimLight.position.set(22, 10, 24);
     scene.add(rimLight);
 
@@ -716,7 +824,7 @@ export function MultiBankMap({
     composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compact ? 1.25 : 2));
     composer.setSize(w, h);
     composer.addPass(new RenderPass(scene, camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), compact ? 0.75 : 0.95, 0.55, 0.62);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), compact ? 0.55 : 0.7, 0.5, 0.72);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
 
@@ -1268,7 +1376,6 @@ export function MultiBankMap({
             {(
               [
                 ['india', 'India'],
-                ['global', 'Global'],
                 ['banks', 'Banks'],
               ] as const
             ).map(([mode, label]) => (

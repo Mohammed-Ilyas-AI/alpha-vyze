@@ -883,7 +883,7 @@ export function VoiceCommandDock({
         aria-expanded={commandDrawerOpen}
         aria-controls="vyze-voice-panel"
         aria-label={commandDrawerOpen ? 'Close VYZE assistant' : 'Open VYZE assistant'}
-        className={`fixed z-40 bottom-4 right-4 sm:bottom-6 sm:right-6 w-14 h-14 rounded-full p-[2px] bg-gradient-to-br ${orbTone} shadow-[0_10px_32px_rgba(23,105,224,0.35)] transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1769E0] ${
+        className={`fixed z-40 bottom-4 right-4 sm:bottom-6 sm:right-6 lg:right-auto lg:left-[176px] lg:bottom-5 w-14 h-14 rounded-full p-[2px] bg-gradient-to-br ${orbTone} shadow-[0_10px_32px_rgba(23,105,224,0.35)] transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1769E0] ${
           commandDrawerOpen ? 'max-sm:hidden' : ''
         }`}
       >
