@@ -40,7 +40,7 @@ dotenv.config();
 import { attachLive, createApp, mountErrorHandler } from './server/app.ts';
 import { resolveIdentityConfig, resolveListenHost } from './server/identity/identityMode.ts';
 import { SYSTEM_ACTOR } from './server/context/requestContext.ts';
-import { seedFirebaseEmulator, seedIdentityStore } from './server/identity/devIdentitySeed.ts';
+import { ensureHostedDemoAccounts, seedFirebaseEmulator, seedIdentityStore } from './server/identity/devIdentitySeed.ts';
 import { MemoryIdentityStore, type IdentityStore } from './server/identity/identityStore.ts';
 import type { Database } from './server/persistence/database.ts';
 import { redactUri } from './server/persistence/mongo/connection.ts';
@@ -82,6 +82,16 @@ async function startServer() {
     emulatorHost: identity.emulatorHost ?? undefined,
   });
   const persistence = (process.env.PERSISTENCE ?? 'memory').toLowerCase();
+  // Hosted demo: real Firebase project, in-memory data, seeded demo personas with a shared password.
+  const hostedDemo = process.env.VYZE_HOSTED_DEMO === 'true';
+  const hostedDemoPassword = hostedDemo ? process.env.VYZE_DEMO_PASSWORD?.trim() : undefined;
+  if (hostedDemo) {
+    if (identity.mode !== 'firebase') throw new Error('VYZE_HOSTED_DEMO requires VYZE_IDENTITY_MODE=firebase.');
+    if (persistence !== 'memory') throw new Error('VYZE_HOSTED_DEMO only runs with PERSISTENCE=memory (demo data).');
+    if (!hostedDemoPassword || hostedDemoPassword.length < 12) {
+      throw new Error('VYZE_HOSTED_DEMO requires VYZE_DEMO_PASSWORD (at least 12 characters).');
+    }
+  }
   let database: Database | undefined;
   let identityStore: IdentityStore;
   if (persistence === 'mongo') {
@@ -112,7 +122,7 @@ async function startServer() {
   } else {
     throw new Error(`Unknown PERSISTENCE "${persistence}" (expected memory or mongo).`);
   }
-  if (identity.mode === 'emulator' && persistence === 'memory') {
+  if ((identity.mode === 'emulator' || hostedDemo) && persistence === 'memory') {
     // In-memory development only. With PERSISTENCE=mongo, identities are provisioned explicitly
     // (`npm run db -- seed demo` or `seed user` / `seed membership`) and never re-seeded at boot.
     await seedIdentityStore(identityStore);
@@ -129,7 +139,12 @@ async function startServer() {
   });
   await services.ready;
 
-  const deps = { services, sessions, identity };
+  if (hostedDemo && hostedDemoPassword) {
+    const r = await ensureHostedDemoAccounts(await verifier.adminAuth(), hostedDemoPassword);
+    console.log(`[identity] hosted demo: ${r.created} demo account(s) created, ${r.reset} reset.`);
+  }
+
+  const deps = { services, sessions, identity, hostedDemoPassword };
   const { app } = createApp(deps);
   const httpServer = http.createServer(app);
   attachLive(httpServer, deps);

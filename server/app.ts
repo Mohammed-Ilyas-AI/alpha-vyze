@@ -59,6 +59,12 @@ export interface AppDeps {
   services: VyzeServices;
   sessions: SessionService;
   identity: IdentityPublicConfig;
+  /**
+   * Hosted demo (VYZE_HOSTED_DEMO=true, firebase mode + in-memory persistence only): the shared
+   * password of the seeded demo personas in the real Firebase project, published to the sign-in
+   * panel so reviewers can switch personas. Absent in every other configuration.
+   */
+  hostedDemoPassword?: string;
 }
 
 type Handler = (req: Request, res: Response, session: ResolvedSession | null) => Promise<void> | void;
@@ -214,6 +220,9 @@ export function sessionTokenFrom(req: IncomingMessage): string | undefined {
 
 export function buildRoutes(deps: AppDeps): RouteDef[] {
   const { services: s, sessions, identity } = deps;
+  const demoPassword =
+    identity.mode === 'emulator' ? DEMO_EMULATOR_PASSWORD : identity.mode === 'firebase' ? deps.hostedDemoPassword : undefined;
+  const demoEnabled = Boolean(demoPassword);
   const snapshot = () => s.readModel.getSnapshot();
 
   const sessionPayload = async (resolved: ResolvedSession) => {
@@ -252,8 +261,7 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
       path: '/api/actors',
       auth: 'public',
       handler: (_req, res) => {
-        const demo = identity.mode === 'emulator';
-        res.json({ actors: demo ? demoPersonaDirectory() : [], scenarios: SCENARIO_CATALOG, demoSignInEnabled: demo });
+        res.json({ actors: demoEnabled ? demoPersonaDirectory() : [], scenarios: SCENARIO_CATALOG, demoSignInEnabled: demoEnabled });
       },
     },
     {
@@ -265,14 +273,13 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
         const cookies = parseCookies(req.headers.cookie);
         const csrf = cookies[CSRF_COOKIE] && cookies[CSRF_COOKIE].length >= 16 ? cookies[CSRF_COOKIE] : newCsrfToken();
         setCookies(res, [csrfCookie(csrf)]);
-        const demo = identity.mode === 'emulator';
         res.json({
           mode: identity.mode,
           firebase: identity.firebase,
           emulatorHost: identity.emulatorHost,
-          // Emulator-only credentials; meaningless against a real Firebase project.
-          demoAccounts: demo
-            ? DEMO_PERSONAS.map((p) => ({ actorId: p.userId, email: p.email, password: DEMO_EMULATOR_PASSWORD }))
+          // Emulator credentials, or the hosted-demo personas' shared password (opt-in, demo data only).
+          demoAccounts: demoPassword
+            ? DEMO_PERSONAS.map((p) => ({ actorId: p.userId, email: p.email, password: demoPassword }))
             : [],
         });
       },

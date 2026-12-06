@@ -156,3 +156,34 @@ export async function seedFirebaseEmulator(admin: EmulatorAdmin, emulatorHost: s
   }
   return created;
 }
+
+interface HostedDemoAdmin extends EmulatorAdmin {
+  updateUser(uid: string, props: { password: string; email: string; displayName: string; disabled: boolean }): Promise<unknown>;
+}
+
+/**
+ * Hosted demo (VYZE_HOSTED_DEMO=true): makes the demo personas exist in the REAL Firebase
+ * project with the operator-supplied shared password. Runs at boot, so a reviewer who changes a
+ * demo account's password or email is undone on the next start. Demo-bank data only.
+ */
+export async function ensureHostedDemoAccounts(admin: HostedDemoAdmin, password: string): Promise<{ created: number; reset: number }> {
+  if (password.length < 12) throw new Error('VYZE_DEMO_PASSWORD must be at least 12 characters.');
+  let created = 0;
+  let reset = 0;
+  for (const p of DEMO_PERSONAS) {
+    let exists = true;
+    try {
+      await admin.getUser(p.firebaseUid);
+    } catch {
+      exists = false;
+    }
+    if (exists) {
+      await admin.updateUser(p.firebaseUid, { password, email: p.email, displayName: p.displayName, disabled: false });
+      reset += 1;
+    } else {
+      await admin.createUser({ uid: p.firebaseUid, email: p.email, password, displayName: p.displayName, emailVerified: true });
+      created += 1;
+    }
+  }
+  return { created, reset };
+}

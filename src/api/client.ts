@@ -162,7 +162,7 @@ export function ensureSession(actorId: string): Promise<string> {
       return sessionActorId;
     }
     const config = await getAuthConfig();
-    if (config.mode === 'emulator' && (autoSignIn || actorId !== '')) {
+    if (config.demoAccounts.length > 0 && (autoSignIn || actorId !== '')) {
       const persona = config.demoAccounts.find((a) => a.actorId === (actorId || config.demoAccounts[0]?.actorId));
       if (persona) {
         if (existing) await signOut({ keepAutoSignIn: true });

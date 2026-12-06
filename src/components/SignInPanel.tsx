@@ -90,10 +90,10 @@ export function SignInPanel({ onSignedIn }: SignInPanelProps) {
         </button>
       </form>
 
-      {config?.mode === 'emulator' && config.demoAccounts.length > 0 && (
+      {config && config.demoAccounts.length > 0 && (
         <div className="mt-5 pt-4 border-t border-[#EDF2F9]">
           <div className="text-[10px] font-semibold tracking-wider text-[#94A3B8]">
-            LOCAL DEMO ACCOUNTS · AUTH EMULATOR ONLY
+            {config.mode === 'emulator' ? 'LOCAL DEMO ACCOUNTS · AUTH EMULATOR ONLY' : 'DEMO ACCOUNTS · SAMPLE BANK DATA'}
           </div>
           <div className="mt-2 grid grid-cols-1 gap-1">
             {config.demoAccounts.map((a) => (
