@@ -25,6 +25,71 @@ import type {
 } from '../src/domain/types.ts';
 import { formatINR } from '../src/domain/types.ts';
 
+/**
+ * Model fallback chains. When the configured model is overloaded (503 UNAVAILABLE), rate-limited
+ * (429 RESOURCE_EXHAUSTED) or not found, the next lighter model is tried. The model that actually
+ * answered is recorded so the UI can say "primary busy, answered by <fallback>".
+ * Override with GEMINI_TEXT_FALLBACKS / GEMINI_TTS_FALLBACKS (comma-separated).
+ */
+const DEFAULT_TEXT_FALLBACKS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'];
+const DEFAULT_TTS_FALLBACKS = ['gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts'];
+
+export interface ModelUsageNote {
+  primary: string;
+  used: string;
+  fellBack: boolean;
+  reason: string | null;
+  at: string;
+}
+let lastTextModelNote: ModelUsageNote | null = null;
+export function getLastTextModelNote(): ModelUsageNote | null {
+  return lastTextModelNote;
+}
+
+function fallbackList(envName: string, defaults: string[]): string[] {
+  const raw = (process.env[envName] ?? '').trim();
+  return raw ? raw.split(',').map((m) => m.trim()).filter(Boolean) : defaults;
+}
+
+function isRetryableModelError(err: unknown): boolean {
+  const msg = String((err as { message?: string })?.message ?? err);
+  const status = (err as { status?: number })?.status;
+  return (
+    status === 503 || status === 429 || status === 404 || status === 500 ||
+    /UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|NOT_FOUND|"code":\s*(503|429|404|500)/i.test(msg)
+  );
+}
+
+async function generateWithModelFallback(
+  ai: GoogleGenAI,
+  primary: string,
+  kind: 'text' | 'tts',
+  params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>
+): Promise<Awaited<ReturnType<GoogleGenAI['models']['generateContent']>>> {
+  const chain = [primary, ...fallbackList(kind === 'text' ? 'GEMINI_TEXT_FALLBACKS' : 'GEMINI_TTS_FALLBACKS', kind === 'text' ? DEFAULT_TEXT_FALLBACKS : DEFAULT_TTS_FALLBACKS).filter((m) => m !== primary)];
+  let firstReason: string | null = null;
+  let lastErr: unknown = null;
+  for (const model of chain) {
+    try {
+      const response = await ai.models.generateContent({ ...params, model });
+      if (kind === 'text') {
+        lastTextModelNote = { primary, used: model, fellBack: model !== primary, reason: model !== primary ? firstReason : null, at: new Date().toISOString() };
+      }
+      if (model !== primary) console.warn(`[geminiService] ${primary} unavailable (${firstReason}); answered by ${model}.`);
+      return response;
+    } catch (err) {
+      lastErr = err;
+      if (!isRetryableModelError(err)) throw err;
+      const status = (err as { status?: number })?.status;
+      firstReason ??= status === 429 ? 'rate limited' : status === 404 ? 'model not available' : 'high demand';
+    }
+  }
+  if (kind === 'text') {
+    lastTextModelNote = { primary, used: 'none', fellBack: true, reason: `${firstReason}; all fallbacks failed`, at: new Date().toISOString() };
+  }
+  throw lastErr;
+}
+
 const PLACEHOLDER_KEYS = new Set([
   '',
   'MY_GEMINI_API_KEY',
@@ -46,6 +111,9 @@ function resolveEnvValue(name: string): string {
   if (fromEnv && !PLACEHOLDER_KEYS.has(fromEnv.toUpperCase())) {
     return fromEnv;
   }
+  // Under the node test runner the environment is the contract: never read the developer's
+  // .env.local key, so 'missing key' tests mean missing.
+  if (process.env.NODE_TEST_CONTEXT) return fromEnv;
   // Hot-read .env.local / .env if process.env was not explicitly set (never mutating process.env during tests when unset)
   for (const filename of ['.env.local', '.env']) {
     const filePath = path.resolve(process.cwd(), filename);
@@ -113,6 +181,7 @@ export function getVoiceGatewayStatus(aiKillSwitch: boolean): VoiceGatewayStatus
       textModel: cfg.textModel,
       ttsModel: cfg.ttsModel,
       wsPath: '/ws/live',
+      textModelNote: lastTextModelNote,
       message: 'AI Kill Switch is active. Live audio is disabled; deterministic text commands remain available.',
     };
   }
@@ -125,6 +194,7 @@ export function getVoiceGatewayStatus(aiKillSwitch: boolean): VoiceGatewayStatus
       textModel: cfg.textModel,
       ttsModel: cfg.ttsModel,
       wsPath: '/ws/live',
+      textModelNote: lastTextModelNote,
       message:
         'GEMINI_API_KEY is missing or still set to a placeholder. Add a valid GEMINI_API_KEY in .env.local (server-side only) and restart the server to arm Gemini Live voice.',
     };
@@ -137,6 +207,7 @@ export function getVoiceGatewayStatus(aiKillSwitch: boolean): VoiceGatewayStatus
     textModel: cfg.textModel,
     ttsModel: cfg.ttsModel,
     wsPath: '/ws/live',
+    textModelNote: lastTextModelNote,
     message: `Gemini Live gateway configured (${cfg.liveModel}). Click Arm Voice to request microphone access.`,
   };
 }
@@ -312,8 +383,7 @@ ${fencedMemos}
 
 Return concise, high-precision operational prose.`;
 
-    const response = await ai.models.generateContent({
-      model: cfg.textModel,
+    const response = await generateWithModelFallback(ai, cfg.textModel, 'text', {
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
@@ -362,7 +432,7 @@ Return concise, high-precision operational prose.`;
       a10Findings: parsed.a10Findings?.length ? parsed.a10Findings : fb.a10Findings,
       citedEvidenceIds: citationCheck.validIds.length ? citationCheck.validIds : fb.citedEvidenceIds,
       strippedFabricatedIds: citationCheck.strippedFabricatedIds,
-      modelUsed: cfg.textModel,
+      modelUsed: lastTextModelNote?.used && lastTextModelNote.used !== 'none' ? lastTextModelNote.used : cfg.textModel,
     };
   } catch (err) {
     console.error('[geminiService] case reasoning fallback:', err);
@@ -399,8 +469,7 @@ export async function generateShiftBrief(params: {
         ? 'Respond in crisp, natural Tamil (தமிழ்) using Indian Rupee formatting.'
         : 'Respond in crisp, executive English using Indian Rupee formatting.';
 
-    const response = await ai.models.generateContent({
-      model: cfg.textModel,
+    const response = await generateWithModelFallback(ai, cfg.textModel, 'text', {
       contents: `Write a 2-sentence operational fraud-desk shift briefing for analyst Asha on ALPHA VYZE.
 Facts: ${params.financialCount} unique financial transactions, ${params.auxCount} auxiliary events, ${params.openAlerts} correlated alert (${params.activeCaseCode ?? 'none'}), observed exposure ${params.exposureFormatted}, executed holds ${params.executedHolds}.
 Rule: Never claim a hold was executed if executed holds is 0. ${langInstruction}`,
@@ -564,8 +633,7 @@ export async function parseCommandIntent(params: {
   }
 
   try {
-    const response = await ai.models.generateContent({
-      model: cfg.textModel,
+    const response = await generateWithModelFallback(ai, cfg.textModel, 'text', {
       contents: `Classify this banking fraud analyst command (English, Tamil, or Tanglish) into one of the allowed intents and write a concise 1-2 sentence spoken response in ${params.language === 'ta' ? 'Tamil (தமிழ்)' : 'English'}.
 STRICT RULES:
 1. NEVER claim a payment hold was executed unless an execution receipt exists in the context.
@@ -763,8 +831,7 @@ Produce:
 
     parts.push({ text: instructionText });
 
-    const response = await ai.models.generateContent({
-      model: cfg.textModel,
+    const response = await generateWithModelFallback(ai, cfg.textModel, 'text', {
       contents: [{ role: 'user', parts }],
       config: {
         responseMimeType: 'application/json',
@@ -810,7 +877,7 @@ Produce:
         : fb.extractedEntities,
       extractedTextPreview:
         parsed.extractedTextPreview || extractedText.slice(0, 1800) || fb.extractedTextPreview,
-      modelUsed: cfg.textModel,
+      modelUsed: lastTextModelNote?.used && lastTextModelNote.used !== 'none' ? lastTextModelNote.used : cfg.textModel,
     };
   } catch (err) {
     console.error('[geminiService] document analyze fallback:', err);
@@ -860,8 +927,7 @@ ${wrapUntrustedData(params.doc.fileName, `${params.doc.summary}\n${params.doc.ke
 Analyst Question: ${wrapUntrustedData('analyst_question', params.question)}`,
     });
 
-    const response = await ai.models.generateContent({
-      model: cfg.textModel,
+    const response = await generateWithModelFallback(ai, cfg.textModel, 'text', {
       contents: [{ role: 'user', parts }],
       config: {
         responseMimeType: 'application/json',
@@ -886,7 +952,7 @@ Analyst Question: ${wrapUntrustedData('analyst_question', params.question)}`,
       groundedCitations: parsed.groundedCitations?.length
         ? parsed.groundedCitations
         : [params.doc.evidenceId],
-      modelUsed: cfg.textModel,
+      modelUsed: lastTextModelNote?.used && lastTextModelNote.used !== 'none' ? lastTextModelNote.used : cfg.textModel,
     };
   } catch (err) {
     console.error('[geminiService] document Q&A fallback:', err);
@@ -914,8 +980,7 @@ export async function synthesizeAlertSpeechWav(
     };
   }
   try {
-    const response = await ai.models.generateContent({
-      model: cfg.ttsModel,
+    const response = await generateWithModelFallback(ai, cfg.ttsModel, 'tts', {
       contents: `Speak in a calm, concise financial fraud operations briefing tone: ${text}`,
       config: {
         responseModalities: [Modality.AUDIO],

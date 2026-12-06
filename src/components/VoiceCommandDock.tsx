@@ -944,6 +944,17 @@ export function VoiceCommandDock({
           </div>
         )}
 
+        {voiceStatus?.textModelNote?.fellBack && (
+          <div
+            data-testid="voice-model-fallback-note"
+            className="mx-4 mt-3 font-mono text-[10.5px] px-2 py-1 rounded-lg bg-[#FBBF24]/10 text-[#FCD34D] border border-[#FBBF24]/30"
+          >
+            {voiceStatus.textModelNote.used === 'none'
+              ? `${voiceStatus.textModelNote.primary} busy and fallbacks failed — using built-in rules`
+              : `${voiceStatus.textModelNote.primary} is in ${voiceStatus.textModelNote.reason ?? 'high demand'} — answered by ${voiceStatus.textModelNote.used}`}
+          </div>
+        )}
+
         {/* Live waveform */}
         <div className="px-4 pt-3">
           <canvas ref={canvasRef} width={210} height={28} aria-hidden="true" className="w-full h-[28px]" />

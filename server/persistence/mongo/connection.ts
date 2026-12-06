@@ -10,6 +10,7 @@
  *   system/indexes.ts at open (transactions cannot create collections concurrently).
  * - The URI is never logged; `redactUri` strips credentials for diagnostics.
  */
+import dns from 'node:dns';
 import mongoose, { type Connection } from 'mongoose';
 
 export interface MongoConnectionOptions {
@@ -34,7 +35,23 @@ export function redactUri(uri: string): string {
   return uri.replace(/\/\/[^@/]*@/, '//***@');
 }
 
+/**
+ * mongodb+srv needs a DNS SRV lookup. Some Windows setups (local DNS proxy / VPN) expose only
+ * 127.0.0.1 to Node, which refuses SRV queries (querySrv ECONNREFUSED). When every configured
+ * resolver is loopback, use VYZE_DNS_SERVERS or public resolvers instead. Hosted runtimes
+ * (Cloud Run) have a real resolver and are left untouched.
+ */
+export function ensureSrvResolvable(uri: string): void {
+  if (!uri.startsWith('mongodb+srv://')) return;
+  const servers = dns.getServers();
+  const loopbackOnly = servers.length > 0 && servers.every((s) => /^(127\.|::1$|\[::1\])/.test(s));
+  if (!loopbackOnly) return;
+  const fallback = (process.env.VYZE_DNS_SERVERS ?? '1.1.1.1,8.8.8.8').split(',').map((s) => s.trim()).filter(Boolean);
+  dns.setServers(fallback);
+}
+
 export async function openConnection(opts: MongoConnectionOptions): Promise<Connection> {
+  ensureSrvResolvable(opts.uri);
   if (!/^mongodb(\+srv)?:\/\//.test(opts.uri)) {
     throw new Error('MONGODB_URI must be a mongodb:// or mongodb+srv:// URI.');
   }

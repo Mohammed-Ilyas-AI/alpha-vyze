@@ -131,6 +131,8 @@ export interface VoiceGatewayStatus {
   ttsModel: string;
   wsPath: string;
   message: string;
+  /** Set when the last text call fell back to a lighter model (primary busy / rate-limited). */
+  textModelNote?: { primary: string; used: string; fellBack: boolean; reason: string | null; at: string } | null;
 }
 
 export interface ConnectedBankSummary {
