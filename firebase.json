@@ -1,7 +1,26 @@
 {
   "emulators": {
-    "auth": { "host": "127.0.0.1", "port": 9099 },
-    "ui": { "enabled": false },
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 9099
+    },
+    "ui": {
+      "enabled": false
+    },
     "singleProjectMode": true
+  },
+  "hosting": {
+    "public": "hosting",
+    "ignore": [
+      "firebase.json",
+      "**/.*"
+    ],
+    "redirects": [
+      {
+        "source": "**",
+        "destination": "https://alpha-vyze-873813542281.asia-south1.run.app/",
+        "type": 302
+      }
+    ]
   }
 }
