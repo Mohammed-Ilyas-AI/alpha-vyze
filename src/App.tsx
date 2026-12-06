@@ -212,8 +212,11 @@ export default function App() {
 
   useEffect(() => {
     if (!actorId) return;
+    // Wait for THIS actor's server session (a persona switch signs in asynchronously); reading
+    // the summary earlier returned the previous user's memberships.
     void vyzeApi
-      .getSessionSummary()
+      .ensureSession(actorId)
+      .then(() => vyzeApi.getSessionSummary())
       .then(setSessionSummary)
       .catch(() => setSessionSummary(null));
   }, [actorId]);
