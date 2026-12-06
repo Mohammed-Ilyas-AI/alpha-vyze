@@ -291,10 +291,11 @@ This is aligned with the execution directive's phases.
    - `server.ts` handlers and the Live tool executor converted to `await`;
    - outbox semantics implemented in memory first.
 4. **Phase 4: Mongo foundation.** ✅ Implemented 2026-12-06, not the default (see
-   `docs/phase3-1-and-4-mongo-foundation.md`). Deviations recorded there: memberships are unique
-   on `(tenantId, userId, actingRole)` rather than `(tenantId, userId)` because the approved
-   persona model gives one human an analyst and an approver membership in the same bank; and the
-   first `mongod` download was about 749 MB (Windows archive with symbols), not about 100 MB.
+   `docs/phase3-1-and-4-mongo-foundation.md`). Deviations recorded there: the first `mongod`
+   download was about 749 MB (Windows archive with symbols), not about 100 MB; and Phase 4
+   made memberships unique on `(tenantId, userId, actingRole)`. **Phase 4.1 (2026-12-06)
+   corrected the membership model to ADR 0002:** unique `(tenantId, userId)` with `roles[]`, the
+   session's active role validated on every request (migration 0002 merges old rows).
    - connection lifecycle and health;
    - schemas and validation;
    - tenant guard (§3b);
@@ -304,8 +305,13 @@ This is aligned with the execution directive's phases.
    - append-only audit;
    - scenario runs and checkpoints;
    - outbox and receipts.
-5. **Phase 5: cut-over.** Not started; needs a separate review. The `PERSISTENCE=mongo` switch
-   already exists as an opt-in; the default stays `memory`.
+5. **Phase 5: cut-over.** Implemented for development 2026-12-06 except the default flip
+   (`docs/phase5-persistence-cutover.md`, `docs/db/README.md`): versioned migrations, explicit
+   seed commands, separate migration and application database users, read-only index
+   validation and readiness, no DDL or seeding at application start, ESLint and test
+   enforcement of the raw-access boundary. **The development default is still `memory`:** the
+   Atlas integration gate has not run (no development cluster has been provisioned yet).
+   Production rollout requires a separate review.
    - `PERSISTENCE=memory|mongo` (default `memory`);
    - explicit seed and migration scripts;
    - the fixture oracle must pass;
