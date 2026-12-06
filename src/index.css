@@ -119,3 +119,19 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* VYZE assistant orb */
+@keyframes vyze-orb-breathe {
+  0%, 100% { transform: scale(0.92); filter: brightness(1) saturate(1); }
+  50% { transform: scale(1.04); filter: brightness(1.25) saturate(1.2); }
+}
+@keyframes vyze-orb-ring {
+  0% { transform: scale(0.95); opacity: 0.9; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+.vyze-orb-core { opacity: 0.9; }
+.vyze-orb-live { animation: vyze-orb-breathe 1.6s ease-in-out infinite; }
+.vyze-orb-ring { animation: vyze-orb-ring 1.8s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .vyze-orb-live, .vyze-orb-ring { animation: none; }
+}

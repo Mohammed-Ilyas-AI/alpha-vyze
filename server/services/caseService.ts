@@ -128,7 +128,7 @@ export class CaseService {
         summary: `Cross-Case & Entity Linkage scanned ${caseCount} case(s), ${sharedDeviceTxs.length} untrusted-device legs, and ${crossBankLinksCount} partner/inferred hops.`,
         findings: [
           `Shared untrusted device DEV-UNTRUSTED-991X linked across ${sharedDeviceTxs.length} transfer intents on ${next.maskedAccount}.`,
-          `External mule token acct:v1:northstar-0034 links Hop 1 outflow to Hop 2 partner-attested Orbis escrow (acct:v1:orbis-8821) without collapsing Velora ••••0034.`,
+          `External mule token acct:v1:northstar-0034 links Hop 1 outflow to Hop 2 partner-attested Nandi escrow (acct:v1:orbis-8821) without collapsing Vaigai ••••0034.`,
         ],
         citedEvidenceIds: ['E-SEC-001', 'E-TXN-0191', 'E-PARTNER-NB-01'],
         usedModel: false,

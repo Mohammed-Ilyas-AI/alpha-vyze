@@ -12,7 +12,7 @@ import { readableTenantsForContext, DEMO_TENANTS } from '../persistence/tenantGu
 import { RealtimeHub } from '../realtime/realtimeHub.ts';
 import { MemoryObjectStorage, type ObjectStorage } from '../storage/objectStorage.ts';
 import { currentContext, SYSTEM_ACTOR } from '../context/requestContext.ts';
-import { DEFAULT_VELORA_POLICY } from '../../src/domain/riskEngine.ts';
+import { DEFAULT_VAIGAI_POLICY } from '../../src/domain/riskEngine.ts';
 import type { ActorContext } from '../../src/domain/types.ts';
 import { AccessService } from './accessService.ts';
 import { ActionService } from './actionService.ts';
@@ -29,9 +29,9 @@ import { StressService } from './stressService.ts';
 import { Telemetry, type ServiceDeps } from './support.ts';
 
 const DEMO_INSTITUTION_NAMES: Record<string, string> = {
-  'tenant-velora-demo': 'Velora Demo Bank',
-  'tenant-northstar-demo': 'Northstar Demo Bank',
-  'tenant-orbis-demo': 'Orbis Demo Bank',
+  'tenant-velora-demo': 'Vaigai Bank',
+  'tenant-northstar-demo': 'Konkan Bank',
+  'tenant-orbis-demo': 'Nandi Bank',
 };
 
 export interface VyzeServices {
@@ -124,7 +124,7 @@ export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
       await uow.run(async () => {
         const createdAt = new Date().toISOString();
         for (const tenantId of DEMO_TENANTS) {
-          await db.repos.policies.save({ ...DEFAULT_VELORA_POLICY, tenantId });
+          await db.repos.policies.save({ ...DEFAULT_VAIGAI_POLICY, tenantId });
           const name = DEMO_INSTITUTION_NAMES[tenantId] ?? tenantId;
           await db.repos.institutions.upsert({
             id: tenantId,

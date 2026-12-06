@@ -4,9 +4,9 @@
  * Writes are guarded separately by the collection layer (own tenant only for user contexts).
  *
  * Read scope (unchanged from Phase 1 `getPermittedBanksForActor`, now expressed per context):
- * - P0 (single-bank fixture): Velora operators and lawful oversight see Velora; every other
+ * - P0 (single-bank fixture): Vaigai operators and lawful oversight see Vaigai; every other
  *   operator sees only their own tenant.
- * - P1 (cross-bank fixture): Velora operators (federation) and lawful oversight see all three demo
+ * - P1 (cross-bank fixture): Vaigai operators (federation) and lawful oversight see all three demo
  *   banks; partner operators see only their own tenant.
  * - Lawful oversight additionally requires an unexpired READ grant in the context (ADR 0002 §2.5);
  *   without one it reads nothing.

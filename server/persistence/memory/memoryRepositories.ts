@@ -2,7 +2,7 @@
  * In-memory repository adapter (Phase 3). Phase 4 adds a MongoDB adapter with the same contract.
  */
 import { computeAuditHash } from '../../../src/domain/evidenceGuard.ts';
-import { DEFAULT_VELORA_POLICY } from '../../../src/domain/riskEngine.ts';
+import { DEFAULT_VAIGAI_POLICY } from '../../../src/domain/riskEngine.ts';
 import type {
   AlertRecord,
   AnalyzedDocumentRecord,
@@ -282,7 +282,7 @@ export function createMemoryDatabase(): MemoryDatabase {
     async get(tenantId) {
       assertPolicyReadable(tenantId);
       const active = versionsOf(tenantId).find((v) => v.active);
-      return active?.policy ?? { ...DEFAULT_VELORA_POLICY, tenantId };
+      return active?.policy ?? { ...DEFAULT_VAIGAI_POLICY, tenantId };
     },
     async save(policy) {
       const ctx = currentContext('policy write');

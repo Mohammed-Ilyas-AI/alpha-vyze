@@ -162,13 +162,13 @@ test('D2: an operator can only change their own tenant policy; oversight and aud
   const store = new AlphaVyzeStore();
   const veloraBefore = await store.getTenantPolicy('tenant-velora-demo');
 
-  // The reproduced attack: Northstar analyst flips the AI kill switch.
+  // The reproduced attack: Konkan analyst flips the AI kill switch.
   const updated = await store.updateTenantPolicy(northstar, { aiKillSwitch: true });
   assert.equal(updated.tenantId, 'tenant-northstar-demo');
   assert.equal((await store.getTenantPolicy('tenant-northstar-demo', northstar)).aiKillSwitch, true);
   // Reading another bank's policy is itself denied (tenant read scope).
   await assert.rejects(() => store.getTenantPolicy('tenant-northstar-demo', asha), /403/);
-  assert.deepEqual(await store.getTenantPolicy('tenant-velora-demo'), veloraBefore, 'Velora policy must be untouched');
+  assert.deepEqual(await store.getTenantPolicy('tenant-velora-demo'), veloraBefore, 'Vaigai policy must be untouched');
 
   // Smuggling a tenantId in the patch is ignored.
   const smuggled = await store.updateTenantPolicy(orbis, {
@@ -189,7 +189,7 @@ test('D2: an operator can only change their own tenant policy; oversight and aud
   assert.equal((await store.getSnapshot(asha)).voiceStatus.availability === 'AI_KILL_SWITCH', false);
   assert.equal((await store.getSnapshot(northstar)).policy.aiKillSwitch, true);
 
-  // Velora's own update still works and the deterministic P0 outcome is unchanged.
+  // Vaigai's own update still works and the deterministic P0 outcome is unchanged.
   const casesBefore = (await store.getSnapshot(asha)).cases.length;
   await store.updateTenantPolicy(asha, { windowMinutes: veloraBefore.windowMinutes });
   assert.equal((await store.getSnapshot(asha)).cases.length, casesBefore);
@@ -215,7 +215,7 @@ test('D3: partner-bank, auditor and oversight operators cannot load, inject or s
   const nsAudit = (await store.getSnapshot(northstar)).auditLogs;
   assert.ok(nsAudit.some((e) => e.eventType === 'SCENARIO_CONTROL_DENIED' && e.tenantId === 'tenant-northstar-demo'));
 
-  // Velora analyst and approver retain scenario control (existing demo flow).
+  // Vaigai analyst and approver retain scenario control (existing demo flow).
   await store.loadScenario('velora-p0-flagship', vikram);
   await store.loadScenario('cross-bank-10k', asha);
   store.shutdown();
@@ -260,7 +260,7 @@ test('D5: generated shift briefs are tenant-scoped', async () => {
   const veloraBrief = (await store.getSnapshot(asha)).shiftBrief.text;
   const nsBrief = await store.refreshShiftBrief('en', northstar);
   assert.equal((await store.getSnapshot(northstar)).shiftBrief.text, nsBrief.text);
-  assert.equal((await store.getSnapshot(asha)).shiftBrief.text, veloraBrief, "Northstar's brief must not replace Velora's");
+  assert.equal((await store.getSnapshot(asha)).shiftBrief.text, veloraBrief, "Konkan's brief must not replace Vaigai's");
   store.shutdown();
 });
 
@@ -270,14 +270,14 @@ test('V3: voice/command case focus honours the analyst selection but never cross
   const store = new AlphaVyzeStore();
   await store.loadScenario('cross-bank-10k', asha);
   const veloraCases = (await store.getSnapshot(asha)).cases;
-  assert.ok(veloraCases.length >= 2, 'P1 exposes multiple cases to the federated Velora analyst');
+  assert.ok(veloraCases.length >= 2, 'P1 exposes multiple cases to the federated Vaigai analyst');
   const second = veloraCases[1];
 
   assert.equal((await store.resolveFocusCase(asha, second.id))?.id, second.id);
   assert.equal((await store.resolveFocusCase(asha, second.displayCode))?.id, second.id, 'display code also resolves');
   assert.equal((await store.resolveFocusCase(asha, undefined))?.id, veloraCases[0].id);
 
-  // Orbis analyst asking for a Velora case gets their own case, never the foreign one.
+  // Nandi analyst asking for a Vaigai case gets their own case, never the foreign one.
   const veloraOnly = veloraCases.find((c) => c.tenantId === 'tenant-velora-demo');
   assert.ok(veloraOnly);
   const orbisFocus = await store.resolveFocusCase(orbis, veloraOnly.id);
@@ -355,7 +355,7 @@ test('Voice WS: a ticket can only be redeemed by the same signed-in server sessi
     const ashaCtx = (await stack.sessions.resolve(ashaJar.session)).context.actor;
     const bind = { sessionId: ashaJar.sessionId };
 
-    // Ticket bound to Asha's session, redeemed from a Northstar session -> rejected.
+    // Ticket bound to Asha's session, redeemed from a Konkan session -> rejected.
     const t1 = issueVoiceSessionToken(ashaCtx, 'en', undefined, bind);
     const stolen = await firstMessage(t1.token, { cookie: cookieOf(priyaJar), origin: stack.base });
     assert.equal(stolen.msg.errorCode, 'UNAUTHORIZED_SESSION');

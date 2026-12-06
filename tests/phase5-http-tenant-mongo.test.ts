@@ -2,7 +2,7 @@
  * Phase 5 — the Mongoose tenant guard exercised through the real HTTP routes, on MongoDB.
  *
  * The full stack (createApp, SessionService, MongoIdentityStore, services on a Mongo database)
- * is driven over HTTP with real session cookies. A Northstar analyst tries every way of naming
+ * is driven over HTTP with real session cookies. A Konkan analyst tries every way of naming
  * another tenant that a client controls — path ids, query parameters, request headers, body
  * fields — and the database state is then read back directly to prove nothing changed.
  */

@@ -43,8 +43,8 @@ test('[atlas] topology: replica set and multi-document transactions', { skip, ti
       await db.repos.institutions.upsert({
         id: 'tenant-velora-demo',
         tenantId: 'tenant-velora-demo',
-        legalName: 'Velora Demo Bank',
-        shortName: 'Velora',
+        legalName: 'Vaigai Bank',
+        shortName: 'Vaigai',
         kind: 'BANK',
         country: 'IN',
         status: 'ACTIVE',
@@ -58,8 +58,8 @@ test('[atlas] topology: replica set and multi-document transactions', { skip, ti
         await db.repos.institutions.upsert({
           id: 'tenant-orbis-demo',
           tenantId: 'tenant-orbis-demo',
-          legalName: 'Orbis Demo Bank',
-          shortName: 'Orbis',
+          legalName: 'Nandi Bank',
+          shortName: 'Nandi',
           kind: 'BANK',
           country: 'IN',
           status: 'ACTIVE',

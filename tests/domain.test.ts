@@ -9,11 +9,11 @@ import {
 } from '../src/domain/evidenceGuard.ts';
 import { buildBoundedFundGraph } from '../src/domain/fundGraph.ts';
 import {
-  DEFAULT_VELORA_POLICY,
+  DEFAULT_VAIGAI_POLICY,
   evaluateTransactionDeterministically,
 } from '../src/domain/riskEngine.ts';
 import {
-  generateVeloraP0Dataset,
+  generateVaigaiP0Dataset,
   processDeterministicStressChunk,
 } from '../src/domain/scenarioKit.ts';
 import {
@@ -26,8 +26,8 @@ import {
 } from '../src/domain/stateMachines.ts';
 import { formatINR, moneyFromRupees } from '../src/domain/types.ts';
 
-test('P0 Velora dataset generates exactly 200 unique financial txns and 16 auxiliary events with zero OTP values', () => {
-  const bundle = generateVeloraP0Dataset();
+test('P0 Vaigai dataset generates exactly 200 unique financial txns and 16 auxiliary events with zero OTP values', () => {
+  const bundle = generateVaigaiP0Dataset();
   assert.equal(bundle.totalFinancialCount, 200);
   assert.equal(bundle.transactions.length, 200);
 
@@ -62,7 +62,7 @@ test('Exact integer-paise MoneyINR formatting follows Indian grouping without fl
 });
 
 test('Deterministic risk engine flags rapid drain and allows benign SC-11 negative control', () => {
-  const bundle = generateVeloraP0Dataset();
+  const bundle = generateVaigaiP0Dataset();
   const prior: typeof bundle.transactions = [];
   let holdRecommendedCount = 0;
   let sc11Disposition = '';
@@ -72,7 +72,7 @@ test('Deterministic risk engine flags rapid drain and allows benign SC-11 negati
       tx,
       prior,
       bundle.auxiliaryEvents,
-      DEFAULT_VELORA_POLICY
+      DEFAULT_VAIGAI_POLICY
     );
     if (res.disposition === 'HOLD_RECOMMENDED') {
       holdRecommendedCount += 1;
@@ -104,7 +104,7 @@ test('Financial action 4-eyes approval blocks self-approval, stale revision, and
     caseId: 'CASE-V-001',
     tenantId: 'tenant-velora-demo' as const,
     actionType: 'HOLD_PAYMENT' as const,
-    targetAccountMasked: 'Velora ••••4821',
+    targetAccountMasked: 'Vaigai ••••4821',
     rationale: 'Rapid drain',
     citedEvidenceIds: ['E-TXN-0191'],
     status: 'APPROVAL_REQUIRED' as const,
@@ -171,7 +171,7 @@ test('Case reopen requires audit reason and sensitive OTP/PIN values are rejecte
 });
 
 test('Fund Map separates masked-suffix collisions (••••0034) and excludes INFERRED links from verified totals', () => {
-  const bundle = generateVeloraP0Dataset();
+  const bundle = generateVaigaiP0Dataset();
   const graph = buildBoundedFundGraph(
     'CASE-V-001',
     'tenant-velora-demo',
@@ -181,7 +181,7 @@ test('Fund Map separates masked-suffix collisions (••••0034) and exclude
   );
 
   const collisionNodes = graph.nodes.filter((n) => n.maskedLabel.endsWith('0034'));
-  assert.equal(collisionNodes.length, 2, 'Velora ••••0034 and Northstar ••••0034 must remain 2 distinct nodes');
+  assert.equal(collisionNodes.length, 2, 'Vaigai ••••0034 and Konkan ••••0034 must remain 2 distinct nodes');
   assert.notEqual(collisionNodes[0].nodeKey, collisionNodes[1].nodeKey);
 
   // Confirm INFERRED total is tracked separately and NOT counted in observedTotal

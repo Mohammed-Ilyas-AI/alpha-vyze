@@ -14,7 +14,7 @@ const PROVENANCE_STYLE: Record<
 > = {
   OBSERVED: {
     stroke: '#2563EB',
-    label: 'Observed (Velora Ledger)',
+    label: 'Observed (Vaigai Ledger)',
     textClass: 'text-[#2563EB]',
   },
   PARTNER_ATTESTED: {

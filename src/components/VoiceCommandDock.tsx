@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AudioLines,
-  Keyboard,
-  Mic,
+    Mic,
   MicOff,
   Send,
   Square,
@@ -425,6 +424,7 @@ export function VoiceCommandDock({
   // Short spoken alert briefing when armed and a new high-severity incident arrives
   useEffect(() => {
     if (!proactiveAnnouncement) return;
+    setCommandDrawerOpen(true);
     onConsumeAnnouncement();
 
     if (
@@ -851,253 +851,210 @@ export function VoiceCommandDock({
             ? 'KILL SWITCH'
             : null;
 
+  const isActive = status === 'LISTENING' || status === 'SPEAKING' || status === 'THINKING';
+  const orbTone =
+    diagnostic === 'NOT_CONFIGURED' || diagnostic === 'CONNECTION_ERROR' || diagnostic === 'MIC_DENIED'
+      ? 'from-[#FF6B7A] via-[#E53945] to-[#7A1020]'
+      : status === 'SPEAKING'
+        ? 'from-[#C4B5FD] via-[#7C5CFF] to-[#1E3A8A]'
+        : status === 'LISTENING'
+          ? 'from-[#7AF3FF] via-[#22D3EE] to-[#1769E0]'
+          : status === 'THINKING'
+            ? 'from-[#FDE68A] via-[#38E1FF] to-[#1769E0]'
+            : 'from-[#9DD9FF] via-[#3B82F6] to-[#1E3A8A]';
+  const statusLine =
+    status === 'LISTENING'
+      ? language === 'ta' ? 'கேட்கிறேன்…' : 'Listening…'
+      : status === 'SPEAKING'
+        ? language === 'ta' ? 'பேசுகிறேன்…' : 'Speaking…'
+        : status === 'THINKING'
+          ? language === 'ta' ? 'யோசிக்கிறேன்…' : 'Thinking…'
+          : isSessionActive
+            ? language === 'ta' ? 'தயார்' : 'Ready'
+            : language === 'ta' ? 'குரல் அணைக்கப்பட்டுள்ளது' : 'Voice is off';
+
   return (
-    <div
-      role="region"
-      aria-label="VYZE Voice Command Dock"
-      className="sticky bottom-0 z-30 mt-2.5 pt-1 pb-2 bg-gradient-to-t from-[#F4F7FC] via-[#F4F7FC]/95 to-transparent"
-    >
-      <div className="vyze-voice-capsule px-3.5 sm:px-4 py-2">
-        {/* Expandable Typed Command & Live Transcript Drawer */}
-        {commandDrawerOpen && (
-          <div className="pb-3 mb-2.5 border-b border-[#E2EAF4] space-y-2.5">
-            <div className="flex flex-wrap items-start justify-between gap-2 text-xs">
-              <div className="min-w-0 flex-1 space-y-0.5">
-                {inputCaption && (
-                  <div className="text-[11px] text-[#64748B] truncate">
-                    <span className="font-mono font-medium text-[#102B50] mr-1.5">You:</span>
-                    {inputCaption}
-                  </div>
-                )}
-                <div className="text-[11.5px] text-[#102B50] leading-snug" title={outputCaption}>
-                  <span className="font-mono font-medium text-[#1769E0] mr-1.5">VYZE:</span>
-                  {outputCaption}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCommandDrawerOpen(false)}
-                aria-label="Collapse typed command drawer"
-                className="p-1 text-[#64748B] hover:text-[#102B50] shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+    <div role="region" aria-label="VYZE Voice Command Dock">
+      {/* Floating AI launcher orb */}
+      <button
+        type="button"
+        data-testid="voice-launcher"
+        onClick={() => setCommandDrawerOpen((o) => !o)}
+        aria-expanded={commandDrawerOpen}
+        aria-controls="vyze-voice-panel"
+        aria-label={commandDrawerOpen ? 'Close VYZE assistant' : 'Open VYZE assistant'}
+        className={`fixed z-40 bottom-4 right-4 sm:bottom-6 sm:right-6 w-14 h-14 rounded-full p-[2px] bg-gradient-to-br ${orbTone} shadow-[0_10px_40px_rgba(23,105,224,0.45)] transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#38E1FF] ${
+          commandDrawerOpen ? 'max-sm:hidden' : ''
+        }`}
+      >
+        <span className="relative w-full h-full rounded-full bg-[#06101F] inline-flex items-center justify-center overflow-hidden">
+          <span className={`vyze-orb-core absolute inset-1.5 rounded-full bg-gradient-to-br ${orbTone} ${isActive ? 'vyze-orb-live' : ''}`} />
+          <AudioLines className="relative w-5 h-5 text-white drop-shadow" aria-hidden="true" />
+        </span>
+        {(isActive || proactiveAnnouncement) && (
+          <span className="vyze-orb-ring absolute -inset-1 rounded-full border-2 border-[#38E1FF]/70" aria-hidden="true" />
+        )}
+      </button>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void submitTypedCommand(commandInput);
-              }}
-              className="flex items-center gap-2"
-            >
-              <input
-                type="text"
-                value={commandInput}
-                onChange={(e) => setCommandInput(e.target.value)}
-                placeholder={
-                  language === 'ta'
-                    ? 'கட்டளை இடுங்கள் (எ.கா. "பணம் வழித்தடம்", "வழக்கு சுருக்கம்", "ஹோல்ட் பரிந்துரை")...'
-                    : 'Type a VYZE command (e.g., "Lookup TXN-V-0191", "Trace funds", "Explain risk", "Propose hold")...'
-                }
-                className="flex-1 min-w-0 bg-[#F4F7FC] border border-[#DCE6F5] focus:bg-white focus:border-[#1769E0] rounded-lg px-3 py-1.5 text-xs text-[#102B50] placeholder:text-[#94A3B8] focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={busy || !commandInput.trim()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#1769E0] hover:bg-[#1358BF] text-white rounded-lg whitespace-nowrap shrink-0 disabled:opacity-50"
+      {/* Side assistant panel (kept mounted so the live waveform canvas keeps its context) */}
+      <aside
+        id="vyze-voice-panel"
+        aria-label="VYZE AI assistant"
+        aria-hidden={!commandDrawerOpen}
+        className={`fixed z-50 inset-x-2 bottom-2 top-auto max-h-[78vh] sm:inset-x-auto sm:right-6 sm:bottom-24 sm:w-[384px] sm:max-h-[min(640px,calc(100vh-140px))] flex flex-col rounded-2xl border border-[#1B3A5C] bg-[#06101F]/95 backdrop-blur-md text-[#E6F6FF] shadow-[0_24px_80px_rgba(2,8,20,0.6)] transition-all duration-300 ${
+          commandDrawerOpen ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-4 pointer-events-none invisible'
+        }`}
+      >
+        {/* Header: orb + identity + status */}
+        <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b border-[#12304A]">
+          <span className="relative w-11 h-11 shrink-0">
+            <span className={`absolute inset-0 rounded-full bg-gradient-to-br ${orbTone} ${isActive ? 'vyze-orb-live' : ''} shadow-[0_0_24px_rgba(56,225,255,0.45)]`} />
+            <span className="absolute inset-[3px] rounded-full bg-[#06101F]/40" />
+            <AudioLines className="absolute inset-0 m-auto w-5 h-5 text-white" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold">VYZE</span>
+              <span
+                data-testid="voice-status-badge"
+                className="font-mono text-[9.5px] font-medium px-1.5 py-0.5 rounded-full border border-[#1E4A6E] bg-[#0A1A2E] text-[#7AF3FF]"
               >
-                <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                Send
-              </button>
-            </form>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {quickPrompts.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void submitTypedCommand(prompt)}
-                  className="px-2.5 py-1 text-[11px] font-medium text-[#102B50] hover:text-[#1769E0] bg-[#F4F7FC] hover:bg-[#EFF5FF] border border-[#E2EAF4] rounded-md whitespace-nowrap transition-colors disabled:opacity-50"
-                >
-                  {prompt}
-                </button>
-              ))}
+                {status}
+              </span>
             </div>
+            <p className="text-[11.5px] text-[#8FB3D1] truncate" aria-live="polite">{statusLine}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCommandDrawerOpen(false)}
+            aria-label="Close VYZE assistant"
+            className="p-1.5 rounded-lg text-[#8FB3D1] hover:text-white hover:bg-[#0A1A2E]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {diagnosticLabel && (
+          <div
+            data-testid="voice-diagnostic-badge"
+            className="mx-4 mt-3 inline-flex items-center gap-1.5 font-mono text-[10.5px] px-2 py-1 rounded-lg bg-[#E53945]/15 text-[#FF8A95] border border-[#E53945]/40"
+          >
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            {diagnosticLabel}
           </div>
         )}
 
-        {/* Compact Primary Voice Dock Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          {/* Left: VYZE Voice Identity + Truthful Lifecycle State Badge */}
-          <div className="flex items-center gap-2.5 min-w-0 flex-1 w-full">
-            <span className="w-8 h-8 rounded-lg bg-[#EFF5FF] border border-[#D4E3FA] text-[#1769E0] inline-flex items-center justify-center shrink-0">
-              <AudioLines className="w-4 h-4" aria-hidden="true" />
-            </span>
+        {/* Live waveform */}
+        <div className="px-4 pt-3">
+          <canvas ref={canvasRef} width={210} height={28} aria-hidden="true" className="w-full h-[28px]" />
+        </div>
 
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[13px] font-semibold text-[#102B50] whitespace-nowrap">
-                  VYZE Voice
-                </span>
-                <span
-                  data-testid="voice-status-badge"
-                  className={`font-mono text-[10px] font-medium px-2 py-0.5 rounded-full border whitespace-nowrap ${statusBadgeStyle(
-                    status,
-                    diagnostic
-                  )}`}
-                >
-                  {status}
-                </span>
-                {diagnosticLabel && (
-                  <span
-                    data-testid="voice-diagnostic-badge"
-                    className="inline-flex items-center gap-1 font-mono text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#FEF2F3] text-[#E53945] border border-[#FAD1D5] whitespace-nowrap"
-                  >
-                    <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    {diagnosticLabel}
-                  </span>
-                )}
-                <span className="hidden 2xl:inline font-mono text-[10px] text-[#64748B] truncate">
-                  {activeModel}
-                </span>
-              </div>
-
-              <p
-                data-testid="voice-caption-line"
-                className="text-[11px] text-[#64748B] truncate mt-0.5"
-                title={outputCaption}
-              >
-                {inputCaption ? `You: "${inputCaption}" · ` : ''}
-                {outputCaption}
-              </p>
+        {/* Conversation */}
+        <div className="flex-1 min-h-[96px] overflow-y-auto px-4 py-3 space-y-2" data-testid="voice-caption-line">
+          {inputCaption && (
+            <div className="ml-auto max-w-[85%] w-fit rounded-2xl rounded-br-md bg-[#1769E0] px-3 py-2 text-[12px] leading-snug">
+              {inputCaption}
             </div>
-          </div>
-
-          {/* Center: Real Audio-Reactive Waveform (Quiet Flat Baseline When Inactive) */}
-          <button
-            type="button"
-            onClick={() => setCommandDrawerOpen((o) => !o)}
-            aria-label="Toggle typed commands and live captions"
-            title="Click to expand live captions and typed commands"
-            className="hidden lg:flex items-center justify-center px-2 py-1 rounded-lg hover:bg-[#F4F7FC] transition-colors shrink-0"
-          >
-            <canvas
-              ref={canvasRef}
-              width={210}
-              height={28}
-              aria-hidden="true"
-              className="w-[210px] h-[28px]"
-            />
-          </button>
-
-          {/* Right: Language Toggle + Controls (Mute, Interrupt, Arm/Stop, Typed Commands) */}
-          <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto">
-            <div
-              role="group"
-              aria-label="Voice language selector"
-              className="flex items-center p-0.5 bg-[#F4F7FC] border border-[#E2EAF4] rounded-lg"
-            >
-              <button
-                type="button"
-                onClick={() => onLanguageChange('en')}
-                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors ${
-                  language === 'en'
-                    ? 'bg-white text-[#102B50] shadow-xs'
-                    : 'text-[#64748B] hover:text-[#102B50]'
-                }`}
-              >
-                EN
-              </button>
-              <button
-                type="button"
-                onClick={() => onLanguageChange('ta')}
-                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors ${
-                  language === 'ta'
-                    ? 'bg-white text-[#102B50] shadow-xs'
-                    : 'text-[#64748B] hover:text-[#102B50]'
-                }`}
-              >
-                தமிழ்
-              </button>
-            </div>
-
-            {isSessionActive && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleToggleMute}
-                  aria-label={status === 'MUTED' ? 'Unmute microphone' : 'Mute microphone'}
-                  title={status === 'MUTED' ? 'Unmute microphone' : 'Mute microphone'}
-                  className={`p-2 rounded-lg border transition-colors ${
-                    status === 'MUTED'
-                      ? 'bg-[#FFF8EB] border-[#F5DAA6] text-[#B45309]'
-                      : 'bg-[#F4F7FC] border-[#E2EAF4] text-[#102B50] hover:bg-[#EFF5FF]'
-                  }`}
-                >
-                  {status === 'MUTED' ? (
-                    <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleInterrupt}
-                  disabled={status !== 'SPEAKING'}
-                  aria-label="Interrupt voice response"
-                  title="Interrupt / barge-in"
-                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[#E2EAF4] bg-[#F4F7FC] hover:bg-[#FEF2F3] hover:border-[#FAD1D5] text-[11px] font-medium text-[#102B50] disabled:opacity-40"
-                >
-                  <Square className="w-3 h-3" aria-hidden="true" />
-                  <span className="hidden sm:inline">Interrupt</span>
-                </button>
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void handleArmOrDisarm()}
-              data-testid="arm-voice-button"
-              aria-label={isSessionActive ? 'Disarm Voice' : 'Arm Voice'}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0 ${
-                isSessionActive
-                  ? 'bg-[#E53945] hover:bg-[#CC2E39]'
-                  : 'bg-[#1769E0] hover:bg-[#1358BF]'
-              }`}
-            >
-              {isSessionActive ? (
-                <>
-                  <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Stop Voice</span>
-                </>
-              ) : (
-                <>
-                  <Mic className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Arm Voice</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCommandDrawerOpen((o) => !o)}
-              data-testid="voice-commands-toggle"
-              aria-label="Open typed commands"
-              title="Typed commands & quick intents"
-              className={`p-2 rounded-lg border transition-colors shrink-0 ${
-                commandDrawerOpen
-                  ? 'bg-[#EFF5FF] border-[#C6DCF9] text-[#1769E0]'
-                  : 'bg-[#F4F7FC] hover:bg-[#EFF5FF] border-[#E2EAF4] text-[#64748B]'
-              }`}
-            >
-              <Keyboard className="w-4 h-4" aria-hidden="true" />
-            </button>
+          )}
+          <div className="max-w-[92%] w-fit rounded-2xl rounded-bl-md bg-[#0A1A2E] border border-[#12304A] px-3 py-2 text-[12px] leading-snug text-[#D6ECFF]">
+            {outputCaption}
           </div>
         </div>
-      </div>
+
+        {/* Quick prompts */}
+        <div className="px-4 pb-2 flex gap-1.5 overflow-x-auto">
+          {quickPrompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              disabled={busy}
+              onClick={() => void submitTypedCommand(prompt)}
+              className="px-2.5 py-1 text-[11px] font-medium text-[#A9C8E2] hover:text-white bg-[#0A1A2E] hover:bg-[#12385A] border border-[#1B3A5C] rounded-full whitespace-nowrap transition-colors disabled:opacity-50"
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+
+        {/* Typed command */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitTypedCommand(commandInput);
+          }}
+          className="px-4 pb-3 flex items-center gap-2"
+        >
+          <input
+            type="text"
+            value={commandInput}
+            onChange={(e) => setCommandInput(e.target.value)}
+            aria-label="Type a VYZE command"
+            placeholder={language === 'ta' ? 'கட்டளை இடுங்கள்…' : 'Ask VYZE — "Trace funds", "Explain risk"…'}
+            className="flex-1 min-w-0 bg-[#0A1A2E] border border-[#1B3A5C] focus:border-[#38E1FF] rounded-xl px-3 py-2 text-xs text-white placeholder:text-[#5F82A3] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={busy || !commandInput.trim()}
+            aria-label="Send command"
+            className="p-2 rounded-xl bg-[#0EA5C6] hover:bg-[#38E1FF] text-[#021018] disabled:opacity-40"
+          >
+            <Send className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </form>
+
+        {/* Controls */}
+        <div className="px-4 py-3 border-t border-[#12304A] flex items-center gap-2">
+          <div role="group" aria-label="Voice language selector" className="flex items-center p-0.5 bg-[#0A1A2E] border border-[#1B3A5C] rounded-lg">
+            {(['en', 'ta'] as const).map((lng) => (
+              <button
+                key={lng}
+                type="button"
+                onClick={() => onLanguageChange(lng)}
+                aria-pressed={language === lng}
+                className={`px-2 py-1 text-[11px] font-medium rounded-md ${
+                  language === lng ? 'bg-[#12385A] text-[#7AF3FF]' : 'text-[#8FB3D1] hover:text-white'
+                }`}
+              >
+                {lng === 'en' ? 'EN' : 'தமிழ்'}
+              </button>
+            ))}
+          </div>
+          <span className="flex-1" />
+          {isSessionActive && (
+            <>
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                aria-label={status === 'MUTED' ? 'Unmute microphone' : 'Mute microphone'}
+                className="p-2 rounded-lg border border-[#1B3A5C] bg-[#0A1A2E] text-[#A9C8E2] hover:text-white"
+              >
+                {status === 'MUTED' ? <VolumeX className="w-4 h-4" aria-hidden="true" /> : <Volume2 className="w-4 h-4" aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                onClick={handleInterrupt}
+                disabled={status !== 'SPEAKING'}
+                aria-label="Interrupt voice response"
+                className="p-2 rounded-lg border border-[#1B3A5C] bg-[#0A1A2E] text-[#A9C8E2] hover:text-white disabled:opacity-40"
+              >
+                <Square className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleArmOrDisarm()}
+            data-testid="arm-voice-button"
+            aria-label={isSessionActive ? 'Disarm Voice' : 'Arm Voice'}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+              isSessionActive ? 'bg-[#E53945] hover:bg-[#CC2E39] text-white' : 'bg-[#0EA5C6] hover:bg-[#38E1FF] text-[#021018]'
+            }`}
+          >
+            {isSessionActive ? <MicOff className="w-4 h-4" aria-hidden="true" /> : <Mic className="w-4 h-4" aria-hidden="true" />}
+            {isSessionActive ? 'Stop voice' : 'Talk to VYZE'}
+          </button>
+        </div>
+      </aside>
     </div>
   );
 }

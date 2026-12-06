@@ -10,6 +10,7 @@ import type {
   WorkspaceSnapshot,
 } from '../domain/types';
 import { CommandMetricCards } from './CommandMetricCards';
+import { DashboardCharts } from './DashboardCharts';
 import { LiveTransactionFeed, type FeedEventItem } from './LiveTransactionFeed';
 import { MultiBankMap } from './MultiBankMap';
 import {
@@ -262,12 +263,12 @@ export function ObserveSurface({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#102B50]">
-                    P0 · Velora Flagship (200 txns + 16 aux)
+                    P0 · Vaigai Flagship (200 txns + 16 aux)
                   </span>
                   <span className="font-mono text-[11px] text-[#1769E0]">Seed 20261122</span>
                 </div>
                 <p className="text-[11px] text-[#64748B] mt-0.5">
-                  Velora Demo Bank only · 170 ordinary + 18 benign controls + 12 target intents
+                  Vaigai Bank only · 170 ordinary + 18 benign controls + 12 target intents
                 </p>
               </button>
 
@@ -284,7 +285,7 @@ export function ObserveSurface({
                   <span className="font-mono text-[11px] text-[#10A66A]">SC-08</span>
                 </div>
                 <p className="text-[11px] text-[#64748B] mt-0.5">
-                  Velora, Northstar &amp; Orbis · ••••0034 collision proof &amp; unknown boundary
+                  Vaigai, Konkan &amp; Nandi · ••••0034 collision proof &amp; unknown boundary
                 </p>
               </button>
             </div>
@@ -448,6 +449,8 @@ export function ObserveSurface({
           />
         </div>
       </div>
+
+      <DashboardCharts snapshot={snapshot} />
     </div>
   );
 }

@@ -102,7 +102,7 @@ export function InvestigateSurface({
           No Active Cases in {snapshot.actor.bankName}
         </h2>
         <p className="text-sm text-slate-500 max-w-md mx-auto">
-          Switch back to Velora Demo Bank or run a scenario from the Command Center to inspect a correlated fraud case.
+          Switch back to Vaigai Bank or run a scenario from the Command Center to inspect a correlated fraud case.
         </p>
       </div>
     );

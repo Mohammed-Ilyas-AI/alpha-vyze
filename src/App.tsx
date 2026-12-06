@@ -95,9 +95,9 @@ const SIDEBAR_GROUPS: Array<{ title: string; items: NavSubItem[] }> = [
 ];
 
 const BANK_DISPLAY_NAMES: Record<TenantId, string> = {
-  'tenant-velora-demo': 'Velora Demo Bank',
-  'tenant-northstar-demo': 'Northstar Demo Bank',
-  'tenant-orbis-demo': 'Orbis Demo Bank',
+  'tenant-velora-demo': 'Vaigai Bank',
+  'tenant-northstar-demo': 'Konkan Bank',
+  'tenant-orbis-demo': 'Nandi Bank',
 };
 
 function getRoleProfileLabel(role?: ActorRole): string {
@@ -596,7 +596,7 @@ export default function App() {
     : 0;
 
   const activeBankSelectorLabel = (() => {
-    if (!snapshot) return 'Velora Demo Bank';
+    if (!snapshot) return 'Vaigai Bank';
     if (snapshot.authorizedBanks.length > 1) {
       if (bankScope === 'ALL_AUTHORIZED') {
         return `All Authorized Banks (${snapshot.authorizedBanks.length})`;
@@ -785,7 +785,7 @@ export default function App() {
                         <div>
                           <div>All Authorized Banks</div>
                           <div className="text-[11px] text-[#64748B] font-normal">
-                            Velora, Northstar &amp; Orbis (10,000 txns)
+                            Vaigai, Konkan &amp; Nandi (10,000 txns)
                           </div>
                         </div>
                         {bankScope === 'ALL_AUTHORIZED' && (
@@ -815,7 +815,7 @@ export default function App() {
                   ) : (
                     <div className="px-3 py-2 text-xs bg-[#EFF5FF]/60 text-[#102B50]">
                       <div className="font-semibold text-[#1769E0]">
-                        {snapshot?.actor.bankName ?? 'Velora Demo Bank'}
+                        {snapshot?.actor.bankName ?? 'Vaigai Bank'}
                       </div>
                       <div className="text-[11px] text-[#64748B] mt-0.5">
                         {snapshot?.scenarioTier === 'P0'
@@ -874,12 +874,12 @@ export default function App() {
               >
                 <Globe2 className="w-3.5 h-3.5 text-[#1769E0]" aria-hidden="true" />
                 <span className="xl:hidden">
-                  {snapshot?.scenarioTier === 'P1' ? 'P1 · 3 Banks' : 'P0 · Velora'}
+                  {snapshot?.scenarioTier === 'P1' ? 'P1 · 3 Banks' : 'P0 · Vaigai'}
                 </span>
                 <span className="hidden xl:inline">
                   {snapshot?.scenarioTier === 'P1'
                     ? 'Multi-Bank Intelligence · P1 (3 Banks)'
-                    : 'Single-Bank Scope · P0 (Velora)'}
+                    : 'Single-Bank Scope · P0 (Vaigai)'}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 text-[#64748B]" aria-hidden="true" />
               </button>
@@ -897,9 +897,9 @@ export default function App() {
                       snapshot?.scenarioTier !== 'P1' ? 'bg-[#EFF5FF] text-[#1769E0]' : 'text-[#102B50]'
                     }`}
                   >
-                    <div className="font-semibold">P0 · Velora Single-Bank Fixture</div>
+                    <div className="font-semibold">P0 · Vaigai Single-Bank Fixture</div>
                     <div className="text-[11px] text-[#64748B] mt-0.5">
-                      200 financial txns + 16 aux events · Velora Demo Bank only
+                      200 financial txns + 16 aux events · Vaigai Bank only
                     </div>
                   </button>
                   <button
@@ -912,7 +912,7 @@ export default function App() {
                   >
                     <div className="font-semibold">P1 · Multi-Bank Intelligence</div>
                     <div className="text-[11px] text-[#64748B] mt-0.5">
-                      10,000 synthetic txns · Velora, Northstar &amp; Orbis
+                      10,000 synthetic txns · Vaigai, Konkan &amp; Nandi
                     </div>
                   </button>
                 </div>
@@ -1013,7 +1013,7 @@ export default function App() {
                     data-testid="analyst-profile-workspace"
                     className="block text-[10.5px] text-[#64748B] whitespace-nowrap"
                   >
-                    {snapshot?.actor.bankName ?? 'Velora Demo Bank'}
+                    {snapshot?.actor.bankName ?? 'Vaigai Bank'}
                   </span>
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 text-[#64748B] hidden sm:block" aria-hidden="true" />
@@ -1103,7 +1103,7 @@ export default function App() {
                   : 'text-[#64748B]'
               }`}
             >
-              P0 · Velora
+              P0 · Vaigai
             </button>
             <button
               type="button"

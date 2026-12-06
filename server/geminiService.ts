@@ -272,7 +272,7 @@ export async function runGeminiCaseReasoning(params: {
       `Pattern matches SC-01 Rapid Account Drain combined with SC-02 New-Device ATO and SC-08 Multi-Hop Mule staging.`,
       `Prompt-injection string inside untrusted memo on TXN-V-0192 was quarantined as literal evidence data and ignored by policy.`,
     ],
-    a08Draft: `Velora Fraud Desk Alert: We noticed rapid transfer attempts on your Velora account ending 4821. We will NEVER ask for your OTP, PIN, or password. Please open the official Velora Bank mobile app and complete the signed verification prompt to confirm or block these transfers.`,
+    a08Draft: `Vaigai Fraud Desk Alert: We noticed rapid transfer attempts on your Vaigai account ending 4821. We will NEVER ask for your OTP, PIN, or password. Please open the official Vaigai Bank mobile app and complete the signed verification prompt to confirm or block these transfers.`,
     a10Findings: [
       `Challenge 1: Verify whether customer authorized any vendor disbursement before escalating permanent beneficiary freeze.`,
       `Challenge 2: TXN-V-0190 is already SETTLED; attempting HOLD_PAYMENT on it will fail with 409 finality conflict.`,
@@ -515,7 +515,7 @@ export async function parseCommandIntent(params: {
           params.caseSummaryText ||
           (params.language === 'ta'
             ? 'வழக்கு VY-001 விசாரணையில் உள்ளது. இதுவரை எந்த ஹோல்டும் செயல்படுத்தப்படவில்லை.'
-            : 'Case VY-001 is actively investigating rapid outflow on Velora ••••4821. No hold receipt has been executed yet.'),
+            : 'Case VY-001 is actively investigating rapid outflow on Vaigai ••••4821. No hold receipt has been executed yet.'),
         usedModel: false,
       };
     }

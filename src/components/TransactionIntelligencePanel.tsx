@@ -48,9 +48,9 @@ const SEVERITY_ORDER: Record<Severity, number> = {
 };
 
 const BANK_LABELS: Record<TenantId, { full: string; short: string }> = {
-  'tenant-velora-demo': { full: 'Velora Demo Bank', short: 'Velora' },
-  'tenant-northstar-demo': { full: 'Northstar Demo Bank', short: 'Northstar' },
-  'tenant-orbis-demo': { full: 'Orbis Demo Bank', short: 'Orbis' },
+  'tenant-velora-demo': { full: 'Vaigai Bank', short: 'Vaigai' },
+  'tenant-northstar-demo': { full: 'Konkan Bank', short: 'Konkan' },
+  'tenant-orbis-demo': { full: 'Nandi Bank', short: 'Nandi' },
 };
 
 function formatShortTime(iso: string): string {
@@ -83,8 +83,8 @@ export function buildSortedTriggeredAlerts(
 
   for (const alert of snapshot.alerts) {
     const bankMeta = BANK_LABELS[alert.tenantId] ?? {
-      full: 'Velora Demo Bank',
-      short: 'Velora',
+      full: 'Vaigai Bank',
+      short: 'Vaigai',
     };
     const relatedTx =
       allTxs.find(

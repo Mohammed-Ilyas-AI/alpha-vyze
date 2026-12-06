@@ -180,7 +180,7 @@ export function buildBoundedFundGraph(
       continue;
     }
 
-    // Tenant isolation: non-Velora internal partner legs require PARTNER_ATTESTED, INFERRED, UNKNOWN_BOUNDARY, or lawful oversight
+    // Tenant isolation: non-Vaigai internal partner legs require PARTNER_ATTESTED, INFERRED, UNKNOWN_BOUNDARY, or lawful oversight
     const isPartnerInternalOnly =
       link.fromBankId !== rootTenantId &&
       link.toBankId !== rootTenantId &&

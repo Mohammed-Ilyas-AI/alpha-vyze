@@ -27,7 +27,7 @@ export interface DeterministicEvaluationResult {
   summary: string;
 }
 
-export const DEFAULT_VELORA_POLICY: TenantRiskPolicy = {
+export const DEFAULT_VAIGAI_POLICY: TenantRiskPolicy = {
   tenantId: 'tenant-velora-demo',
   windowMinutes: 5,
   outflowThresholdPaise: '30000000', // ₹3,00,000.00

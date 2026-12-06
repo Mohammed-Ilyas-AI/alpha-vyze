@@ -61,9 +61,9 @@ function formatTimeHMS(iso: string): string {
 }
 
 function shortBankLabel(bankName: string): string {
-  if (bankName.toLowerCase().includes('velora')) return 'Velora';
-  if (bankName.toLowerCase().includes('northstar')) return 'Northstar';
-  if (bankName.toLowerCase().includes('orbis')) return 'Orbis';
+  if (bankName.toLowerCase().includes('velora')) return 'Vaigai';
+  if (bankName.toLowerCase().includes('northstar')) return 'Konkan';
+  if (bankName.toLowerCase().includes('orbis')) return 'Nandi';
   return bankName;
 }
 
@@ -117,7 +117,7 @@ export function LiveTransactionFeed({
         kind: 'AUX',
         id: aux.id,
         timestamp: aux.timestamp,
-        bankName: SYNTHETIC_BANK_LOCATIONS[aux.tenantId]?.label ?? 'Velora Demo Bank',
+        bankName: SYNTHETIC_BANK_LOCATIONS[aux.tenantId]?.label ?? 'Vaigai Bank',
         tenantId: aux.tenantId,
         aux,
       });

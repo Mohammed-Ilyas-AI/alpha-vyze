@@ -16,7 +16,7 @@ import {
 import {
   buildTargetedTypologyBurst,
   generateCrossBank10kDataset,
-  generateVeloraP0Dataset,
+  generateVaigaiP0Dataset,
 } from '../../src/domain/scenarioKit.ts';
 import type {
   ActorContext,
@@ -133,7 +133,7 @@ function ensureCaseForAlert(ws: CaseWorkingSet, alert: AlertRecord, tx: Transact
     customerName: newCase.customerName,
     maskedPhone: '+91 ••••••4821',
     status: 'NOT_STARTED',
-    draftText: `Velora Fraud Desk Alert: We observed rapid transfer attempts on your account ending 4821. We will NEVER ask for your OTP, PIN, or password. Please open the official Velora Bank mobile app to verify or block these transfers.`,
+    draftText: `Vaigai Fraud Desk Alert: We observed rapid transfer attempts on your account ending 4821. We will NEVER ask for your OTP, PIN, or password. Please open the official Vaigai Bank mobile app to verify or block these transfers.`,
     messages: [],
     lastUpdatedAt: alert.createdAt,
     note: 'A08 draft prepared. Dispatch sandbox contact or trigger trusted bank-app step-up.',
@@ -266,7 +266,7 @@ export class ScenarioService {
       const scenarioRunId = `RUN-${String(scenarioRunCounter).padStart(4, '0')}`;
 
       const startHr = performance.now();
-      const bundle = scenarioId === 'cross-bank-10k' ? generateCrossBank10kDataset() : generateVeloraP0Dataset();
+      const bundle = scenarioId === 'cross-bank-10k' ? generateCrossBank10kDataset() : generateVaigaiP0Dataset();
 
       await repos.workspace.save({
         activeScenarioId: bundle.scenarioId,
@@ -345,7 +345,7 @@ export class ScenarioService {
         await this.loadAsSystem(reload, actor);
         const first = (await this.deps.repos.alerts.listAll())[0] ?? null;
         return scenarioCode === 'SC-01'
-          ? { alert: first, addedTxCount: 200, message: 'Reloaded Flagship P0 Velora 200-txn scenario.' }
+          ? { alert: first, addedTxCount: 200, message: 'Reloaded Flagship P0 Vaigai 200-txn scenario.' }
           : { alert: first, addedTxCount: 10_000, message: 'Loaded P1 10,000-txn 3-Bank Cross-Institution Trace.' };
       });
     }

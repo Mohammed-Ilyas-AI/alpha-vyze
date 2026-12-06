@@ -101,8 +101,8 @@ export class CustomerAssuranceService {
         cv.lastUpdatedAt = now;
         cv.note =
           verifiedDecision === 'CONFIRMED_FRAUD'
-            ? 'Cryptographically signed Velora Bank App step-up VERIFIED: Customer confirmed transfers are UNAUTHORIZED FRAUD.'
-            : 'Cryptographically signed Velora Bank App step-up VERIFIED: Customer authenticated via biometric token.';
+            ? 'Cryptographically signed Vaigai Bank App step-up VERIFIED: Customer confirmed transfers are UNAUTHORIZED FRAUD.'
+            : 'Cryptographically signed Vaigai Bank App step-up VERIFIED: Customer authenticated via biometric token.';
         cv.messages.push({
           id: `MSG-${cv.messages.length + 1}`,
           direction: 'TRUSTED_APP_STEP_UP',

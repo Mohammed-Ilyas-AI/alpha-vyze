@@ -299,7 +299,7 @@ async function captureOracleInner(): Promise<Record<string, unknown>> {
       caseId,
       fileName: 'bank-statement.txt',
       mimeType: 'text/plain',
-      buffer: Buffer.from('Statement: TXN-V-0191 INR 95,000 to Northstar ••••0034 on 2026-11-22.'),
+      buffer: Buffer.from('Statement: TXN-V-0191 INR 95,000 to Konkan ••••0034 on 2026-11-22.'),
       actor: asha,
     });
     steps.document = canonical(doc);
@@ -309,7 +309,7 @@ async function captureOracleInner(): Promise<Record<string, unknown>> {
     steps.northstarPolicy = canonical(
       await store.updateTenantPolicy(northstar, { aiKillSwitch: true, tenantId: 'tenant-velora-demo' } as never)
     );
-    steps.veloraPolicyAfterNorthstar = canonical(await store.getTenantPolicy('tenant-velora-demo'));
+    steps.veloraPolicyAfterKonkan = canonical(await store.getTenantPolicy('tenant-velora-demo'));
     steps.auditorPolicy = await captureError(() => store.updateTenantPolicy(meera, { aiKillSwitch: true }));
     steps.veloraThreshold = canonical(
       await store.updateTenantPolicy(asha, { outflowThresholdPaise: '50000000' } as never)

@@ -108,7 +108,7 @@ export function RespondSurface({
   if (!activeCase) {
     return (
       <div className="vyze-card p-10 text-center text-sm text-slate-500">
-        No active case inside {snapshot.actor.bankName}. Switch to Velora Demo Bank to govern actions and customer assurance.
+        No active case inside {snapshot.actor.bankName}. Switch to Vaigai Bank to govern actions and customer assurance.
       </div>
     );
   }
@@ -571,7 +571,7 @@ export function RespondSurface({
                           'Signed Biometric Step-Up: Customer confirmed transfers are UNAUTHORIZED FRAUD',
                           'CONFIRMED_FRAUD'
                         ),
-                      'Signed Velora Bank App Step-Up completed — status transitioned to VERIFIED.'
+                      'Signed Vaigai Bank App Step-Up completed — status transitioned to VERIFIED.'
                     )
                   }
                   className="w-full text-left px-3.5 py-2.5 rounded-xl bg-emerald-50/80 hover:bg-emerald-50 border border-emerald-200 transition-colors disabled:opacity-50"

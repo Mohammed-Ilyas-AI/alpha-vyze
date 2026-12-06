@@ -90,7 +90,7 @@ test('reads: find / findOne / countDocuments / distinct / cursor are scoped to r
   const viaCursor: string[] = [];
   await as(northstar, () => cases().find({}).cursor().eachAsync((d) => void viaCursor.push(String(d.key))));
   assert.deepEqual(viaCursor, ['G-CASE-N']);
-  // Velora (P0 hub) reads only Velora; the system reads everything.
+  // Vaigai (P0 hub) reads only Vaigai; the system reads everything.
   assert.deepEqual(await as(asha, async () => (await cases().find({}).lean()).map((d) => d.key)), ['G-CASE-V']);
   assert.equal(await sys(() => cases().countDocuments({ key: /^G-CASE-/ })), 3);
 });

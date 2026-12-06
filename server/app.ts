@@ -160,30 +160,30 @@ const policyPatchSchema = z.object({
   maxModelCallsPerCase: z.number().int().min(1).max(20).optional(),
 });
 
-const PARTNER_ATTESTATION_SAMPLE = `NORTHSTAR DEMO BANK — PARTNER FRAUD ATTESTATION & LEDGER EXTRACT
+const PARTNER_ATTESTATION_SAMPLE = `KONKAN DEMO BANK — PARTNER FRAUD ATTESTATION & LEDGER EXTRACT
 Document Reference: NB-ATT-2026-1122-0034
 Attestation Tier: PARTNER_ATTESTED (Interbank Fraud Exchange)
 Timestamp: 2026-11-22T10:04:18Z
 
 1. SUBJECT ACCOUNT DETAILS
-- Institution: Northstar Demo Bank (tenant-northstar-demo)
-- Account Mask: Northstar ••••0034 (Opaque Token: acct:v1:northstar-0034)
+- Institution: Konkan Bank (tenant-northstar-demo)
+- Account Mask: Konkan ••••0034 (Opaque Token: acct:v1:northstar-0034)
 - Registered Holder: Rohan Traders Mule-A (KYC Tier: Newly Onboarded — 9 Days Old)
-- Note on Suffix Collision: This account is strictly distinct from Velora Demo Bank account ••••0034 (acct:v1:velora-0034).
+- Note on Suffix Collision: This account is strictly distinct from Vaigai Bank account ••••0034 (acct:v1:velora-0034).
 
-2. OBSERVED INWARD CREDITS FROM VELORA DEMO BANK (Velora ••••4821)
+2. OBSERVED INWARD CREDITS FROM VAIGAI DEMO BANK (Vaigai ••••4821)
 - 09:52:00Z | IMPS | ₹45,000.00 | Status: SETTLED (External finality reached; cannot be reversed via hold)
 - 09:55:15Z | IMPS | ₹95,000.00 | Status: PENDING / FLAGGED
 - 09:56:08Z | IMPS | ₹92,000.00 | Status: PENDING / FLAGGED
 - 09:57:35Z | UPI  | ₹49,000.00 | Status: PENDING / FLAGGED
 
 3. OBSERVED OUTWARD LAYERING (HOP 2)
-- 09:59:40Z | IMPS | ₹1,80,000.00 -> Orbis Demo Bank ••••8821 (Meridian Shell Escrow, acct:v1:orbis-8821)
+- 09:59:40Z | IMPS | ₹1,80,000.00 -> Nandi Bank ••••8821 (Meridian Shell Escrow, acct:v1:orbis-8821)
 - Device Fingerprint Cohort: Android-Redmi-K90 (DEV-UNTRUSTED-991X) observed initiating inward/outward sweep within 4 minutes.
 
 4. COMPLIANCE & PRIVACY CONFIRMATION
 - Zero customer OTP values, PINs, or credentials are transmitted in this attestation.
-- Downstream movement past Orbis ••••8821 exits to an external non-participating rail (UNKNOWN_BOUNDARY).`;
+- Downstream movement past Nandi ••••8821 exits to an external non-participating rail (UNKNOWN_BOUNDARY).`;
 
 /** Roles that may change bank workspace state (auditors and lawful oversight are read-only). */
 function canOperate(actor: ActorContext): boolean {
@@ -558,7 +558,7 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
         }
         const record = await s.documents.register({
           caseId,
-          fileName: 'Northstar_Partner_Attestation_NB-0034.txt',
+          fileName: 'Konkan_Partner_Attestation_NB-0034.txt',
           mimeType: 'text/plain',
           buffer: Buffer.from(PARTNER_ATTESTATION_SAMPLE, 'utf8'),
         });
@@ -658,8 +658,8 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
 
         let fundTraceText =
           snap.scenarioTier === 'P0'
-            ? `P0 Velora-only view: observed outflow originates from ${primaryCase?.maskedAccount ?? 'Velora'} to internal Velora payees and exits to UNKNOWN BOUNDARY for unlinked external rails. Northstar and Orbis are not connected in P0.`
-            : `P1 Multi-Bank view: observed Velora outflow links to partner-attested Northstar and Orbis corridors while keeping INFERRED device-cohort links excluded from verified sums, terminating at UNKNOWN BOUNDARY.`;
+            ? `P0 Vaigai-only view: observed outflow originates from ${primaryCase?.maskedAccount ?? 'Vaigai'} to internal Vaigai payees and exits to UNKNOWN BOUNDARY for unlinked external rails. Konkan and Nandi are not connected in P0.`
+            : `P1 Multi-Bank view: observed Vaigai outflow links to partner-attested Konkan and Nandi corridors while keeping INFERRED device-cohort links excluded from verified sums, terminating at UNKNOWN BOUNDARY.`;
 
         if (primaryCase) {
           try {
@@ -667,12 +667,12 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
             if (body.language === 'ta') {
               fundTraceText =
                 snap.scenarioTier === 'P0'
-                  ? `P0 நிதி வழித்தடம் (${primaryCase.displayCode}): Velora Observed வெளியேற்றம் ${formatINR(g.observedTotal)}; வெளிப்புற பரிமாற்றங்கள் UNKNOWN BOUNDARY-இல் முடிவடைகின்றன.`
+                  ? `P0 நிதி வழித்தடம் (${primaryCase.displayCode}): Vaigai Observed வெளியேற்றம் ${formatINR(g.observedTotal)}; வெளிப்புற பரிமாற்றங்கள் UNKNOWN BOUNDARY-இல் முடிவடைகின்றன.`
                   : `P1 பல-வங்கி வழித்தடம் (${primaryCase.displayCode}): Observed ${formatINR(g.observedTotal)}, Partner-Attested ${formatINR(g.partnerAttestedTotal)}, Inferred ${formatINR(g.inferredTotal)} (மொத்தத்தில் சேர்க்கப்படவில்லை), Unknown Boundary: ${g.unknownBoundaryCount}.`;
             } else {
               fundTraceText =
                 snap.scenarioTier === 'P0'
-                  ? `P0 Fund Trace (${primaryCase.displayCode}): Observed Velora outflow ${formatINR(g.observedTotal)}; downstream external destinations stop at UNKNOWN BOUNDARY (${g.unknownBoundaryCount}).`
+                  ? `P0 Fund Trace (${primaryCase.displayCode}): Observed Vaigai outflow ${formatINR(g.observedTotal)}; downstream external destinations stop at UNKNOWN BOUNDARY (${g.unknownBoundaryCount}).`
                   : `P1 Fund Trace (${primaryCase.displayCode}): Observed ${formatINR(g.observedTotal)}, Partner-Attested ${formatINR(g.partnerAttestedTotal)}, Inferred ${formatINR(g.inferredTotal)} (excluded from verified totals), Unknown Boundaries: ${g.unknownBoundaryCount}.`;
             }
           } catch {
@@ -977,7 +977,7 @@ export function attachLive(httpServer: HttpServer, deps: AppDeps) {
             return {
               summary:
                 snap.scenarioTier === 'P0'
-                  ? `P0 Velora trace for ${primaryCase.displayCode}: Observed outflow ${formatINR(g.observedTotal)}; downstream external rails terminate at UNKNOWN BOUNDARY.`
+                  ? `P0 Vaigai trace for ${primaryCase.displayCode}: Observed outflow ${formatINR(g.observedTotal)}; downstream external rails terminate at UNKNOWN BOUNDARY.`
                   : `P1 multi-bank trace for ${primaryCase.displayCode}: Observed ${formatINR(g.observedTotal)}, Partner-Attested ${formatINR(g.partnerAttestedTotal)}, Inferred ${formatINR(g.inferredTotal)} (excluded from verified sums), Unknown Boundaries: ${g.unknownBoundaryCount}.`,
               focusCaseId: primaryCase.id,
               focusTransactionId: topTx?.id,

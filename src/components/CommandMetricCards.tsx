@@ -70,7 +70,7 @@ export function CommandMetricCards({
         </div>
         <div className="mt-1.5 text-[11px] text-[#64748B] truncate">
           {snapshot.scenarioTier === 'P0'
-            ? 'P0 · Velora single-bank scope'
+            ? 'P0 · Vaigai single-bank scope'
             : snapshot.activeBankScope === 'ALL_AUTHORIZED'
               ? `P1 · ${snapshot.connectedBanks.length}-bank authorized scope`
               : `P1 · Isolated ${snapshot.connectedBanks[0]?.shortName ?? 'bank'} scope`}

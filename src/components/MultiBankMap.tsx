@@ -10,6 +10,10 @@ import {
 } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import * as topojson from 'topojson-client';
 import worldAtlas110m from 'world-atlas/countries-110m.json';
 import southAsia50m from '../domain/southAsia50m.json';
@@ -82,23 +86,23 @@ function latLngToGlobe3D(lat: number, lng: number, radius = GLOBE_RADIUS): THREE
 }
 
 function severityHex(sev: Severity | 'NORMAL'): number {
-  if (sev === 'CRITICAL' || sev === 'HIGH') return 0xe53945;
-  if (sev === 'MEDIUM') return 0xe5a12b;
-  if (sev === 'LOW') return 0x11a6c7;
-  return 0x1769e0;
+  if (sev === 'CRITICAL' || sev === 'HIGH') return 0xff3b4e;
+  if (sev === 'MEDIUM') return 0xfbbf24;
+  if (sev === 'LOW') return 0x22d3ee;
+  return 0x38e1ff;
 }
 
 function severityBadgeClasses(sev: Severity | 'NORMAL'): string {
   if (sev === 'CRITICAL' || sev === 'HIGH') {
-    return 'bg-[#FEF2F3] text-[#E53945] border-[#FAD1D5]';
+    return 'bg-[#FF3B4E]/15 text-[#FF8A95] border-[#FF3B4E]/40';
   }
   if (sev === 'MEDIUM') {
-    return 'bg-[#FFF8EB] text-[#B45309] border-[#F5DAA6]';
+    return 'bg-[#FBBF24]/15 text-[#FCD34D] border-[#FBBF24]/40';
   }
   if (sev === 'LOW') {
-    return 'bg-[#ECFEFF] text-[#0E7490] border-[#A5F3FC]';
+    return 'bg-[#22D3EE]/15 text-[#67E8F9] border-[#22D3EE]/40';
   }
-  return 'bg-[#ECFDF5] text-[#10A66A] border-[#B7EBCD]';
+  return 'bg-[#34D399]/15 text-[#6EE7B7] border-[#34D399]/40';
 }
 
 let cachedGlobeTexture: THREE.CanvasTexture | null = null;
@@ -124,14 +128,14 @@ function getLightBankingGlobeTexture(): THREE.CanvasTexture {
 
   // Crisp enterprise light-blue ocean
   const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-  grad.addColorStop(0, '#D8E7FA');
-  grad.addColorStop(0.5, '#E4EFFC');
-  grad.addColorStop(1, '#D5E5F8');
+  grad.addColorStop(0, '#020A16');
+  grad.addColorStop(0.5, '#05142A');
+  grad.addColorStop(1, '#020A16');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // Subtle lat/lng graticule lines
-  ctx.strokeStyle = 'rgba(23, 105, 224, 0.09)';
+  ctx.strokeStyle = 'rgba(56, 225, 255, 0.07)';
   ctx.lineWidth = 1;
   for (let lng = -180; lng <= 180; lng += 20) {
     const x = ((lng + 180) / 360) * canvas.width;
@@ -161,10 +165,10 @@ function getLightBankingGlobeTexture(): THREE.CanvasTexture {
       }
       ctx.closePath();
     }
-    ctx.fillStyle = isIndia ? '#FFFFFF' : '#F8FBFF';
+    ctx.fillStyle = isIndia ? '#16324F' : '#0C1B2E';
     ctx.fill();
-    ctx.strokeStyle = isIndia ? '#1769E0' : '#9BB7DC';
-    ctx.lineWidth = isIndia ? 2.2 : 1.1;
+    ctx.strokeStyle = isIndia ? '#38E1FF' : '#1E3A5A';
+    ctx.lineWidth = isIndia ? 2.6 : 1.1;
     ctx.stroke();
   };
 
@@ -187,60 +191,186 @@ function getLightBankingGlobeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Builds extruded 3D South Asia & India terrain group from Natural Earth 50m GeoJSON. */
-function buildRaisedIndiaTerrainGroup(): THREE.Group {
+// Lng/lat window covered by the relief texture (shape-space UVs are remapped onto it).
+const RELIEF_BOUNDS = { minLng: 60, maxLng: 102, minLat: 4, maxLat: 40 };
+let cachedReliefTexture: THREE.CanvasTexture | null = null;
+
+function hash2(x: number, y: number): number {
+  const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  return h - Math.floor(h);
+}
+function valueNoise(x: number, y: number): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const xf = x - xi;
+  const yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi);
+  const b = hash2(xi + 1, yi);
+  const c = hash2(xi, yi + 1);
+  const d = hash2(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x: number, y: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1;
+  for (let o = 0; o < 5; o++) {
+    sum += amp * valueNoise(x * freq, y * freq);
+    freq *= 2.03;
+    amp *= 0.5;
+  }
+  return sum;
+}
+const gauss = (d: number, w: number) => Math.exp(-(d * d) / (2 * w * w));
+
+/**
+ * Schematic elevation model of the subcontinent (not survey data): Himalayan arc, Western and
+ * Eastern Ghats, Deccan plateau, Aravallis and the Indo-Gangetic plain, roughened with fBm.
+ */
+function elevationAt(lng: number, lat: number): number {
+  const n = fbm(lng * 0.55, lat * 0.55);
+  // Himalayan arc: a ridge following roughly lat = 28 + 0.32·(80 − lng) in the west, flattening east.
+  const himalayaLat = lng < 88 ? 29.2 + 0.36 * (80 - lng) * (lng < 80 ? 1 : 0.35) : 27.9 + (lng - 88) * 0.05;
+  const himalaya = gauss(lat - himalayaLat - 1.4, 1.9) * (lng > 72 && lng < 97 ? 1 : 0.4) * 1.15;
+  const karakoram = gauss(lat - 35, 2.2) * gauss(lng - 76.5, 3) * 1.0;
+  const westernGhats = gauss(lng - (73.2 + (20 - lat) * 0.2), 0.75) * (lat > 8 && lat < 21.5 ? 1 : 0) * 0.55;
+  const easternGhats = gauss(lng - (78.6 + (lat - 12) * 0.55), 1.0) * (lat > 11 && lat < 21 ? 1 : 0) * 0.28;
+  const deccan = gauss(lat - 17, 4.2) * gauss(lng - 77, 3.6) * 0.32;
+  const aravalli = gauss(lng - (74 + (lat - 24.5) * 0.45), 0.9) * gauss(lat - 25.5, 2.4) * 0.25;
+  const northeast = gauss(lat - 25.4, 1.6) * gauss(lng - 93.5, 1.8) * 0.45;
+  const plains = gauss(lat - 26.2, 1.8) * (lng > 75 && lng < 89 ? 1 : 0) * -0.18;
+  return Math.max(0, 0.12 + n * 0.32 + himalaya + karakoram + westernGhats + easternGhats + deccan + aravalli + northeast + plains);
+}
+
+/** Hill-shaded night relief texture (dark slate lowlands, lit ridges, faint cyan contour lines). */
+function getIndiaReliefTexture(size: number): THREE.CanvasTexture {
+  if (cachedReliefTexture) return cachedReliefTexture;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const { minLng, maxLng, minLat, maxLat } = RELIEF_BOUNDS;
+  const elev = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const lat = maxLat - (y / (size - 1)) * (maxLat - minLat);
+    for (let x = 0; x < size; x++) {
+      const lng = minLng + (x / (size - 1)) * (maxLng - minLng);
+      elev[y * size + x] = elevationAt(lng, lat);
+    }
+  }
+  // Light from the north-west, like a classic shaded-relief plate.
+  const lx = -0.62;
+  const ly = -0.55;
+  const lz = 0.56;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const e = elev[i];
+      const ex = elev[y * size + Math.min(size - 1, x + 1)] - elev[y * size + Math.max(0, x - 1)];
+      const ey = elev[Math.min(size - 1, y + 1) * size + x] - elev[Math.max(0, y - 1) * size + x];
+      const k = 26;
+      let nx = -ex * k;
+      let ny = -ey * k;
+      let nz = 1;
+      const len = Math.hypot(nx, ny, nz);
+      nx /= len;
+      ny /= len;
+      nz /= len;
+      const shade = Math.max(0, nx * lx + ny * ly + nz * lz);
+      const h = Math.min(1, e / 1.45);
+      // Base ramp: deep slate plains -> blue-grey uplands -> pale snowy ridges.
+      let r = 20 + h * 70;
+      let g = 34 + h * 82;
+      let b = 52 + h * 96;
+      if (h > 0.72) {
+        const snow = (h - 0.72) / 0.28;
+        r += snow * 120;
+        g += snow * 118;
+        b += snow * 105;
+      }
+      const lit = 0.35 + shade * 0.95;
+      r *= lit;
+      g *= lit;
+      b *= lit;
+      // Faint contour lines every 0.12 of elevation, tinted cyan.
+      const band = (e / 0.12) % 1;
+      if (band < 0.05) {
+        r += 6;
+        g += 22;
+        b += 30;
+      }
+      img.data[i * 4] = Math.min(255, r);
+      img.data[i * 4 + 1] = Math.min(255, g);
+      img.data[i * 4 + 2] = Math.min(255, b);
+      img.data[i * 4 + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  // ExtrudeGeometry caps carry shape-space UVs; map that space onto the texture window.
+  const cosLat = Math.cos((INDIA_CENTER_LAT * Math.PI) / 180);
+  const sx0 = (minLng - INDIA_CENTER_LNG) * TERRAIN_SCALE_X * cosLat;
+  const sx1 = (maxLng - INDIA_CENTER_LNG) * TERRAIN_SCALE_X * cosLat;
+  const sy0 = (minLat - INDIA_CENTER_LAT) * TERRAIN_SCALE_Z;
+  const sy1 = (maxLat - INDIA_CENTER_LAT) * TERRAIN_SCALE_Z;
+  tex.repeat.set(1 / (sx1 - sx0), 1 / (sy1 - sy0));
+  tex.offset.set(-sx0 / (sx1 - sx0), -sy0 / (sy1 - sy0));
+  cachedReliefTexture = tex;
+  return tex;
+}
+
+/** Builds the night-mode extruded South Asia terrain: shaded relief top, glowing layered rim. */
+function buildRaisedIndiaTerrainGroup(compact: boolean): THREE.Group {
   const group = new THREE.Group();
 
-  // Cartographic sea plane + graticule grid
-  const seaGeo = new THREE.PlaneGeometry(68, 60);
-  const seaMat = new THREE.MeshStandardMaterial({
-    color: 0xe8f1fc,
-    roughness: 0.85,
-    metalness: 0.02,
-  });
+  const seaGeo = new THREE.PlaneGeometry(120, 110);
+  const seaMat = new THREE.MeshStandardMaterial({ color: 0x030b17, roughness: 0.95, metalness: 0.05 });
   const seaMesh = new THREE.Mesh(seaGeo, seaMat);
   seaMesh.rotation.x = -Math.PI / 2;
   seaMesh.position.y = -0.04;
   group.add(seaMesh);
 
   const gridPts: THREE.Vector3[] = [];
-  for (let lng = 60; lng <= 102; lng += 4) {
-    const a = latLngToTerrain3D(4, lng, 0.01);
-    const b = latLngToTerrain3D(39, lng, 0.01);
-    gridPts.push(a, b);
+  for (let lng = 52; lng <= 110; lng += 2) {
+    gridPts.push(latLngToTerrain3D(-4, lng, 0.0), latLngToTerrain3D(46, lng, 0.0));
   }
-  for (let lat = 6; lat <= 38; lat += 4) {
-    const a = latLngToTerrain3D(lat, 60, 0.01);
-    const b = latLngToTerrain3D(lat, 102, 0.01);
-    gridPts.push(a, b);
+  for (let lat = -4; lat <= 46; lat += 2) {
+    gridPts.push(latLngToTerrain3D(lat, 52, 0.0), latLngToTerrain3D(lat, 110, 0.0));
   }
-  const gridGeo = new THREE.BufferGeometry().setFromPoints(gridPts);
-  const gridLines = new THREE.LineSegments(
-    gridGeo,
-    new THREE.LineBasicMaterial({ color: 0xd0e0f4, transparent: true, opacity: 0.7 })
+  group.add(
+    new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints(gridPts),
+      new THREE.LineBasicMaterial({ color: 0x1b4a6e, transparent: true, opacity: 0.22 })
+    )
   );
-  group.add(gridLines);
 
+  const relief = getIndiaReliefTexture(compact ? 512 : 1024);
   const indiaTopMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.48,
-    metalness: 0.04,
+    map: relief,
+    roughness: 0.82,
+    metalness: 0.12,
+    emissive: 0x071a2c,
+    emissiveIntensity: 0.6,
   });
   const indiaSideMat = new THREE.MeshStandardMaterial({
-    color: 0xb9d0ee,
-    roughness: 0.6,
-    metalness: 0.06,
+    color: 0x0b6f8f,
+    emissive: 0x17c8ee,
+    emissiveIntensity: 0.55,
+    roughness: 0.4,
+    metalness: 0.3,
   });
   const neighborTopMat = new THREE.MeshStandardMaterial({
-    color: 0xf2f6fc,
-    roughness: 0.65,
-    metalness: 0.02,
+    map: relief,
+    color: 0x3a4a5e,
+    roughness: 0.9,
+    metalness: 0.05,
   });
-  const neighborSideMat = new THREE.MeshStandardMaterial({
-    color: 0xd6e3f3,
-    roughness: 0.7,
-    metalness: 0.02,
-  });
+  const neighborSideMat = new THREE.MeshStandardMaterial({ color: 0x0a1a2c, roughness: 0.8, metalness: 0.1 });
 
   const cosLat = Math.cos((INDIA_CENTER_LAT * Math.PI) / 180);
   const features = (southAsia50m as unknown as { features: GeoFeature[] }).features;
@@ -259,6 +389,9 @@ function buildRaisedIndiaTerrainGroup(): THREE.Group {
     return shape;
   };
 
+  const rimMat = (opacity: number, color = 0x38e1ff) =>
+    new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
+
   for (const feat of features) {
     const isIndia = String(feat.id) === '356' || feat.properties?.name === 'India';
     const polys: GeoPolygonCoords[] =
@@ -266,43 +399,58 @@ function buildRaisedIndiaTerrainGroup(): THREE.Group {
         ? [feat.geometry.coordinates as GeoPolygonCoords]
         : (feat.geometry.coordinates as GeoPolygonCoords[]);
 
-    const depth = isIndia ? 0.68 : 0.24;
+    const depth = isIndia ? 0.68 : 0.22;
     for (const poly of polys) {
       const outer = ringToShape(poly[0]);
       if (!outer) continue;
       const extrudeGeo = new THREE.ExtrudeGeometry(outer, {
         depth,
         bevelEnabled: true,
-        bevelThickness: isIndia ? 0.08 : 0.03,
-        bevelSize: isIndia ? 0.06 : 0.03,
+        bevelThickness: isIndia ? 0.06 : 0.02,
+        bevelSize: isIndia ? 0.05 : 0.02,
         bevelSegments: 2,
         curveSegments: 4,
       });
-      // Rotate from XY (where +Y is North and +Z is extrude) so +Y becomes Up and -Z becomes North
       extrudeGeo.rotateX(-Math.PI / 2);
+      group.add(new THREE.Mesh(extrudeGeo, isIndia ? [indiaTopMat, indiaSideMat] : [neighborTopMat, neighborSideMat]));
 
-      const mesh = new THREE.Mesh(
-        extrudeGeo,
-        isIndia ? [indiaTopMat, indiaSideMat] : [neighborTopMat, neighborSideMat]
-      );
-      group.add(mesh);
-
-      // Crisp vector border atop the raised 3D slab
-      const borderPts = poly[0].map(([lng, lat]) =>
-        latLngToTerrain3D(lat, lng, isIndia ? 0.77 : 0.28)
-      );
-      const borderGeo = new THREE.BufferGeometry().setFromPoints(borderPts);
-      const borderLine = new THREE.Line(
-        borderGeo,
-        new THREE.LineBasicMaterial({
-          color: isIndia ? 0x6b96ce : 0xc2d3ea,
-          transparent: true,
-          opacity: isIndia ? 0.95 : 0.7,
-        })
-      );
-      group.add(borderLine);
+      if (isIndia) {
+        // Layered neon rim: crisp top edge, two echoes down the wall and a wide floor halo.
+        const layers: Array<[number, number, number]> = [
+          [0.79, 1.0, 0x7af3ff],
+          [0.5, 0.55, 0x38e1ff],
+          [0.24, 0.45, 0x1fb8e0],
+          [0.02, 0.9, 0x38e1ff],
+        ];
+        for (const [y, op, col] of layers) {
+          const pts = poly[0].map(([lng, lat]) => latLngToTerrain3D(lat, lng, y));
+          group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), rimMat(op, col)));
+        }
+      } else {
+        const pts = poly[0].map(([lng, lat]) => latLngToTerrain3D(lat, lng, 0.27));
+        group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), rimMat(0.28, 0x2a6f99)));
+      }
     }
   }
+
+  // Soft cyan floor glow under the subcontinent.
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = glowCanvas.height = 256;
+  const gctx = glowCanvas.getContext('2d')!;
+  const rg = gctx.createRadialGradient(128, 128, 10, 128, 128, 128);
+  rg.addColorStop(0, 'rgba(40, 200, 255, 0.28)');
+  rg.addColorStop(0.55, 'rgba(20, 120, 200, 0.10)');
+  rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  gctx.fillStyle = rg;
+  gctx.fillRect(0, 0, 256, 256);
+  const glowTex = new THREE.CanvasTexture(glowCanvas);
+  const glow = new THREE.Mesh(
+    new THREE.PlaneGeometry(46, 46),
+    new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  glow.rotation.x = -Math.PI / 2;
+  glow.position.set(0, -0.02, 0.5);
+  group.add(glow);
 
   return group;
 }
@@ -314,8 +462,10 @@ function buildGlobe3DGroup(): THREE.Group {
   const globeGeo = new THREE.SphereGeometry(GLOBE_RADIUS, 72, 72);
   const globeMat = new THREE.MeshStandardMaterial({
     map: getLightBankingGlobeTexture(),
-    roughness: 0.62,
-    metalness: 0.04,
+    roughness: 0.7,
+    metalness: 0.1,
+    emissive: 0x041224,
+    emissiveIntensity: 0.5,
   });
   const globeMesh = new THREE.Mesh(globeGeo, globeMat);
   group.add(globeMesh);
@@ -323,9 +473,9 @@ function buildGlobe3DGroup(): THREE.Group {
   // Subtle translucent atmospheric rim halo
   const haloGeo = new THREE.SphereGeometry(GLOBE_RADIUS * 1.045, 48, 48);
   const haloMat = new THREE.MeshBasicMaterial({
-    color: 0x93c5fd,
+    color: 0x38e1ff,
     transparent: true,
-    opacity: 0.16,
+    opacity: 0.12,
     side: THREE.BackSide,
   });
   group.add(new THREE.Mesh(haloGeo, haloMat));
@@ -346,7 +496,7 @@ function buildGlobe3DGroup(): THREE.Group {
       group.add(
         new THREE.Line(
           lineGeo,
-          new THREE.LineBasicMaterial({ color: 0x1769e0, transparent: true, opacity: 0.85 })
+          new THREE.LineBasicMaterial({ color: 0x7af3ff, transparent: true, opacity: 0.95 })
         )
       );
     }
@@ -379,6 +529,9 @@ export function MultiBankMap({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const targetGoalRef = useRef<{ pos: THREE.Vector3; lookAt: THREE.Vector3 } | null>(null);
+  // Width / height of the stage; portrait (phone) stages pull the camera back so India stays whole.
+  const aspectRef = useRef(1.6);
+  const userMovedRef = useRef(false);
   const hotspotsRef = useRef<RiskHotspotRecord[]>(snapshot.riskHotspots);
   hotspotsRef.current = snapshot.riskHotspots;
 
@@ -439,10 +592,12 @@ export function MultiBankMap({
         };
       }
 
-      // Default 3D Raised India perspective
+      // Default 3D Raised India perspective, pulled back on narrow stages.
+      const lookAt = new THREE.Vector3(0.4, 0.3, 1.4);
+      const fit = aspectRef.current < 1.5 ? Math.pow(1.5 / Math.max(0.45, aspectRef.current), 0.9) : 1;
       return {
-        pos: new THREE.Vector3(0.8, 25.5, 22.8),
-        lookAt: new THREE.Vector3(0.4, 0.3, 1.4),
+        pos: lookAt.clone().add(new THREE.Vector3(0.4, 25.2, 21.4).multiplyScalar(fit)),
+        lookAt,
       };
     },
     [snapshot.connectedBanks]
@@ -479,7 +634,7 @@ export function MultiBankMap({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: true,
-        alpha: true,
+        alpha: false,
         powerPreference: 'high-performance',
       });
     } catch {
@@ -490,6 +645,8 @@ export function MultiBankMap({
     setWebglReady(true);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -498,15 +655,21 @@ export function MultiBankMap({
     rendererRef.current = renderer;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(viewMode === 'global' ? 0xeaf2fc : 0xe8f1fc);
+    scene.background = new THREE.Color(0x020814);
+    if (viewMode !== 'global') scene.fog = new THREE.Fog(0x020814, 38, 78);
+    const compact = container.clientWidth < 640;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
     const w = Math.max(300, container.clientWidth);
     const h = Math.max(260, container.clientHeight);
     renderer.setSize(w, h, false);
+    aspectRef.current = w / h;
 
     const camera = new THREE.PerspectiveCamera(40, w / h, 0.5, 220);
     const initialPreset = computeCameraPreset(viewMode, bankScope);
     camera.position.copy(initialPreset.pos);
+    // The goal set before the stage was measured assumed a default aspect; replace it.
+    if (!userMovedRef.current) targetGoalRef.current = initialPreset;
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -535,24 +698,31 @@ export function MultiBankMap({
     // Cancel automatic flight if user manually drags or scrolls the 3D scene
     const cancelAutoFlight = () => {
       targetGoalRef.current = null;
+      userMovedRef.current = true;
     };
     controls.addEventListener('start', cancelAutoFlight);
 
-    // Enterprise light-studio 3D illumination
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbdcf4, 1.35);
-    scene.add(hemiLight);
-
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
-    dirLight.position.set(18, 34, 22);
+    // Night command-room lighting: cool sky fill, low north-west key for relief, cyan rim.
+    scene.add(new THREE.HemisphereLight(0x9cc9ff, 0x020814, 0.7));
+    const dirLight = new THREE.DirectionalLight(0xdbeaff, 1.7);
+    dirLight.position.set(-20, 26, -14);
     scene.add(dirLight);
-
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
-    rimLight.position.set(-22, 16, -18);
+    const rimLight = new THREE.DirectionalLight(0x38e1ff, 0.6);
+    rimLight.position.set(22, 10, 24);
     scene.add(rimLight);
+
+    // Bloom makes the rim, arcs and beacons glow; lighter settings on small screens.
+    const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compact ? 1.25 : 2));
+    composer.setSize(w, h);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), compact ? 0.75 : 0.95, 0.55, 0.62);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
 
     // Add 3D Geographic Base (Globe vs Raised 3D Extruded Terrain)
     const baseGroup =
-      viewMode === 'global' ? buildGlobe3DGroup() : buildRaisedIndiaTerrainGroup();
+      viewMode === 'global' ? buildGlobe3DGroup() : buildRaisedIndiaTerrainGroup(compact);
     scene.add(baseGroup);
 
     // Build 3D Hotspots, Institution Beacons, Shockwave Rings & Animated Signal Arcs
@@ -601,7 +771,7 @@ export function MultiBankMap({
         plinthGeo.translate(0, 0.11, 0);
         const plinthMesh = new THREE.Mesh(
           plinthGeo,
-          new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.1 })
+          new THREE.MeshStandardMaterial({ color: 0x0f2338, roughness: 0.35, metalness: 0.6, emissive: 0x0a3a55, emissiveIntensity: 0.5 })
         );
         markerGroup.add(plinthMesh);
 
@@ -612,7 +782,7 @@ export function MultiBankMap({
         const collarMesh = new THREE.Mesh(
           collarGeo,
           new THREE.MeshBasicMaterial({
-            color: isSelected ? 0x1769e0 : 0x10a66a,
+            color: isSelected ? 0x7af3ff : 0x34d399,
             side: THREE.DoubleSide,
           })
         );
@@ -625,9 +795,9 @@ export function MultiBankMap({
         const pillarMesh = new THREE.Mesh(
           pillarGeo,
           new THREE.MeshStandardMaterial({
-            color: hs.activeAlertCount > 0 ? color : 0x1769e0,
-            emissive: hs.activeAlertCount > 0 ? color : 0x1769e0,
-            emissiveIntensity: isSelected ? 0.35 : 0.18,
+            color: hs.activeAlertCount > 0 ? color : 0x38e1ff,
+            emissive: hs.activeAlertCount > 0 ? color : 0x38e1ff,
+            emissiveIntensity: isSelected ? 1.6 : 1.1,
             roughness: 0.25,
           })
         );
@@ -637,7 +807,7 @@ export function MultiBankMap({
         crownGeo.translate(0, height + 0.24, 0);
         const crownMesh = new THREE.Mesh(
           crownGeo,
-          new THREE.MeshBasicMaterial({ color: hs.activeAlertCount > 0 ? color : 0x10a66a })
+          new THREE.MeshBasicMaterial({ color: hs.activeAlertCount > 0 ? color : 0x6ee7b7 })
         );
         markerGroup.add(crownMesh);
 
@@ -660,7 +830,7 @@ export function MultiBankMap({
           new THREE.MeshStandardMaterial({
             color,
             emissive: color,
-            emissiveIntensity: 0.28,
+            emissiveIntensity: 1.2,
             roughness: 0.3,
           })
         );
@@ -686,6 +856,8 @@ export function MultiBankMap({
           transparent: true,
           opacity: 0.75,
           side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
         });
         const ringMesh = new THREE.Mesh(ringGeo, ringMat);
         markerGroup.add(ringMesh);
@@ -722,25 +894,25 @@ export function MultiBankMap({
       bGroup.add(
         new THREE.Mesh(
           ringGeo,
-          new THREE.MeshBasicMaterial({ color: 0x64748b, side: THREE.DoubleSide })
+          new THREE.MeshBasicMaterial({ color: 0x94a3b8, side: THREE.DoubleSide })
         )
       );
 
       const postGeo = new THREE.CylinderGeometry(0.1, 0.1, 1.0, 8);
       postGeo.translate(0, 0.5, 0);
       bGroup.add(
-        new THREE.Mesh(postGeo, new THREE.MeshStandardMaterial({ color: 0x64748b }))
+        new THREE.Mesh(postGeo, new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x334155 }))
       );
       dynamicGroup.add(bGroup);
     }
 
     // 2. Render Smooth 3D Arched Signal Paths & Animated Pulses
     const arcHex = (sev: RiskSignalArc['severity']): number => {
-      if (sev === 'HIGH_RISK') return 0xe53945;
-      if (sev === 'REVIEW') return 0xe5a12b;
-      if (sev === 'INFERRED') return 0x8064d8;
-      if (sev === 'BOUNDARY') return 0x64748b;
-      return 0x1769e0;
+      if (sev === 'HIGH_RISK') return 0xff3b4e;
+      if (sev === 'REVIEW') return 0xfbbf24;
+      if (sev === 'INFERRED') return 0xa78bfa;
+      if (sev === 'BOUNDARY') return 0x94a3b8;
+      return 0x38e1ff;
     };
 
     snapshot.riskSignalArcs.forEach((arc, idx) => {
@@ -779,7 +951,8 @@ export function MultiBankMap({
           dashSize: 0.45,
           gapSize: 0.3,
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
         });
         const line = new THREE.Line(lineGeo, dashedMat);
         line.computeLineDistances();
@@ -792,15 +965,22 @@ export function MultiBankMap({
           8,
           false
         );
-        const tubeMat = new THREE.MeshStandardMaterial({
+        const tubeMat = new THREE.MeshBasicMaterial({
           color,
-          emissive: color,
-          emissiveIntensity: isHighlighted ? 0.35 : 0.18,
-          roughness: 0.3,
           transparent: true,
-          opacity: 0.9,
+          opacity: 0.95,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
         });
         dynamicGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+        // Wide faint sheath so each corridor reads as a beam of light.
+        const sheathGeo = new THREE.TubeGeometry(curve, 44, isHighlighted ? 0.26 : 0.18, 8, false);
+        dynamicGroup.add(
+          new THREE.Mesh(
+            sheathGeo,
+            new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false })
+          )
+        );
 
         // Smooth animated signal pulse orb along verified & risk-signal trajectories
         const orbGeo = new THREE.SphereGeometry(isHighlighted ? 0.17 : 0.13, 12, 12);
@@ -879,6 +1059,12 @@ export function MultiBankMap({
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh, false);
+      composer.setSize(nw, nh);
+      const prevAspect = aspectRef.current;
+      aspectRef.current = nw / nh;
+      if (!userMovedRef.current && Math.abs(prevAspect - aspectRef.current) > 0.05) {
+        targetGoalRef.current = computeCameraPreset(viewMode, bankScope);
+      }
     });
     resizeObserver.observe(container);
 
@@ -887,7 +1073,7 @@ export function MultiBankMap({
     let frameCounter = 0;
 
     const animate = () => {
-      const elapsed = clock.getElapsedTime();
+      const elapsed = reducedMotion ? 0.35 : clock.getElapsedTime();
 
       // Smooth damped camera flight toward preset goal
       if (targetGoalRef.current) {
@@ -918,7 +1104,7 @@ export function MultiBankMap({
         sig.mesh.position.copy(pt);
       }
 
-      renderer.render(scene, camera);
+      composer.render();
 
       // Update projected 2D HTML callout coordinates cleanly (including frame 1 immediately)
       frameCounter += 1;
@@ -983,6 +1169,14 @@ export function MultiBankMap({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      composer.dispose();
+      scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        mesh.geometry?.dispose?.();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat?.dispose?.();
+      });
       renderer.dispose();
     };
   }, [
@@ -1001,21 +1195,21 @@ export function MultiBankMap({
   const mapCardContent = (
     <section
       aria-label="Interactive 3D Geospatial Risk Map"
-      className={`vyze-card flex flex-col overflow-hidden bg-white ${
+      className={`vyze-card flex flex-col overflow-hidden bg-[#040B17] border-[#12304A] ${
         isFullscreen ? 'fixed inset-3 z-50 shadow-2xl' : 'h-full min-h-0'
       }`}
     >
       {/* Top Map Control Bar */}
-      <div className="px-3.5 py-2.5 border-b border-[#E2EAF4] flex flex-wrap items-center justify-between gap-2 bg-white shrink-0">
+      <div className="px-3.5 py-2.5 border-b border-[#12304A] flex flex-wrap items-center justify-between gap-2 bg-[#06101F] shrink-0">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
-          <h2 className="text-[14.5px] font-semibold text-[#102B50] leading-tight whitespace-nowrap">
+          <h2 className="text-[14.5px] font-semibold text-[#E6F6FF] leading-tight whitespace-nowrap">
             3D Geospatial Risk Command Map
           </h2>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F4F7FC] border border-[#E2EAF4] text-[10.5px] font-medium text-[#64748B] whitespace-nowrap">
-            <Compass className="w-3 h-3 text-[#1769E0]" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0A1A2E] border border-[#1B3A5C] text-[10.5px] font-medium text-[#8FB3D1] whitespace-nowrap">
+            <Compass className="w-3 h-3 text-[#7AF3FF]" aria-hidden="true" />
             Synthetic Locations · 3D WebGL
           </span>
-          <span className="hidden sm:inline font-mono text-[10.5px] text-[#10A66A] bg-[#ECFDF5] border border-[#B7EBCD] px-2 py-0.5 rounded-full whitespace-nowrap">
+          <span className="hidden sm:inline font-mono text-[10.5px] text-[#6EE7B7] bg-[#34D399]/10 border border-[#34D399]/30 px-2 py-0.5 rounded-full whitespace-nowrap">
             {snapshot.clocks.detectionMs} ms risk clock
           </span>
         </div>
@@ -1027,15 +1221,15 @@ export function MultiBankMap({
             <div
               role="group"
               aria-label="Map bank isolation selector"
-              className="hidden md:flex items-center p-0.5 bg-[#F4F7FC] border border-[#E2EAF4] rounded-lg"
+              className="hidden md:flex items-center p-0.5 bg-[#0A1A2E] border border-[#1B3A5C] rounded-lg"
             >
               <button
                 type="button"
                 onClick={() => onSelectBankScope('ALL_AUTHORIZED')}
                 className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors ${
                   bankScope === 'ALL_AUTHORIZED'
-                    ? 'bg-white text-[#1769E0] shadow-xs font-semibold'
-                    : 'text-[#64748B] hover:text-[#102B50]'
+                    ? 'bg-[#12385A] text-[#7AF3FF] font-semibold'
+                    : 'text-[#8FB3D1] hover:text-white'
                 }`}
               >
                 All ({snapshot.authorizedBanks.length})
@@ -1043,10 +1237,10 @@ export function MultiBankMap({
               {snapshot.authorizedBanks.map((tid) => {
                 const short =
                   tid === 'tenant-velora-demo'
-                    ? 'Velora'
+                    ? 'Vaigai'
                     : tid === 'tenant-northstar-demo'
-                      ? 'Northstar'
-                      : 'Orbis';
+                      ? 'Konkan'
+                      : 'Nandi';
                 return (
                   <button
                     key={tid}
@@ -1054,8 +1248,8 @@ export function MultiBankMap({
                     onClick={() => onSelectBankScope(tid)}
                     className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors ${
                       bankScope === tid
-                        ? 'bg-white text-[#1769E0] shadow-xs font-semibold'
-                        : 'text-[#64748B] hover:text-[#102B50]'
+                        ? 'bg-[#12385A] text-[#7AF3FF] font-semibold'
+                        : 'text-[#8FB3D1] hover:text-white'
                     }`}
                   >
                     {short}
@@ -1069,7 +1263,7 @@ export function MultiBankMap({
           <div
             role="group"
             aria-label="3D Map mode selector"
-            className="flex items-center p-0.5 bg-[#F4F7FC] border border-[#E2EAF4] rounded-lg"
+            className="flex items-center p-0.5 bg-[#0A1A2E] border border-[#1B3A5C] rounded-lg"
           >
             {(
               [
@@ -1085,8 +1279,8 @@ export function MultiBankMap({
                 onClick={() => setViewMode(mode)}
                 className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                   viewMode === mode
-                    ? 'bg-[#1769E0] text-white'
-                    : 'text-[#64748B] hover:text-[#102B50]'
+                    ? 'bg-[#0EA5C6] text-[#021018] font-semibold'
+                    : 'text-[#8FB3D1] hover:text-white'
                 }`}
               >
                 {label}
@@ -1095,13 +1289,13 @@ export function MultiBankMap({
           </div>
 
           {/* Zoom In / Zoom Out / Reset / Fullscreen */}
-          <div className="flex items-center bg-[#F4F7FC] border border-[#E2EAF4] rounded-lg p-0.5">
+          <div className="flex items-center bg-[#0A1A2E] border border-[#1B3A5C] rounded-lg p-0.5">
             <button
               type="button"
               onClick={() => handleZoomStep(0.8)}
               aria-label="Zoom in 3D map"
               title="Zoom in"
-              className="p-1 text-[#475569] hover:text-[#102B50] rounded"
+              className="p-1 text-[#A9C8E2] hover:text-white rounded"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -1110,7 +1304,7 @@ export function MultiBankMap({
               onClick={() => handleZoomStep(1.25)}
               aria-label="Zoom out 3D map"
               title="Zoom out"
-              className="p-1 text-[#475569] hover:text-[#102B50] rounded"
+              className="p-1 text-[#A9C8E2] hover:text-white rounded"
             >
               <Minus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -1119,7 +1313,7 @@ export function MultiBankMap({
               onClick={handleResetView}
               aria-label="Reset 3D map view"
               title="Reset / Fit view"
-              className="p-1 text-[#475569] hover:text-[#1769E0] rounded"
+              className="p-1 text-[#A9C8E2] hover:text-[#7AF3FF] rounded"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -1129,7 +1323,7 @@ export function MultiBankMap({
               onClick={() => setIsFullscreen((f) => !f)}
               aria-label={isFullscreen ? 'Exit fullscreen map' : 'Fullscreen 3D map'}
               title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen'}
-              className="p-1 text-[#475569] hover:text-[#1769E0] rounded"
+              className="p-1 text-[#A9C8E2] hover:text-[#7AF3FF] rounded"
             >
               {isFullscreen ? (
                 <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1145,7 +1339,7 @@ export function MultiBankMap({
               data-testid="map-fullscreen-close"
               onClick={() => setIsFullscreen(false)}
               aria-label="Close fullscreen map"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#102B50] hover:bg-[#1769E0] text-white text-xs font-medium"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0EA5C6] hover:bg-[#38E1FF] text-[#021018] text-xs font-medium"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
               Close
@@ -1157,7 +1351,7 @@ export function MultiBankMap({
       {/* Interactive 3D WebGL Viewport Stage */}
       <div
         onMouseLeave={() => setHoveredHotspot(null)}
-        className="relative flex-1 min-h-[340px] sm:min-h-[400px] lg:min-h-0 bg-[#E8F1FC] overflow-hidden"
+        className="relative flex-1 min-h-[300px] sm:min-h-[380px] lg:min-h-0 bg-[#020814] overflow-hidden"
       >
         <div
           ref={stageRef}
@@ -1166,7 +1360,7 @@ export function MultiBankMap({
         />
 
         {!webglReady && (
-          <div className="absolute inset-0 flex items-center justify-center p-6 text-xs text-[#64748B]">
+          <div className="absolute inset-0 flex items-center justify-center p-6 text-xs text-[#8FB3D1]">
             WebGL hardware context unavailable in this browser session.
           </div>
         )}
@@ -1209,24 +1403,24 @@ export function MultiBankMap({
               }}
               className={`absolute top-0 left-0 z-10 px-2 py-1 rounded-lg border backdrop-blur-xs shadow-xs transition-shadow text-left flex items-center gap-1.5 whitespace-nowrap ${
                 isSelected
-                  ? 'bg-white border-[#1769E0] ring-2 ring-[#1769E0]/25'
+                  ? 'bg-[#07142A]/90 border-[#7AF3FF] ring-2 ring-[#38E1FF]/30 shadow-[0_0_18px_rgba(56,225,255,0.35)]'
                   : isHigh
-                    ? 'bg-white/95 border-[#F5B7BC] hover:border-[#E53945]'
-                    : 'bg-white/95 border-[#D4E1F2] hover:border-[#1769E0]'
+                    ? 'bg-[#1A0A12]/85 border-[#FF3B4E]/60 hover:border-[#FF3B4E] shadow-[0_0_14px_rgba(255,59,78,0.35)]'
+                    : 'bg-[#07142A]/85 border-[#1E4A6E] hover:border-[#38E1FF]'
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
                   isHigh
-                    ? 'bg-[#E53945]'
+                    ? 'bg-[#FF3B4E] shadow-[0_0_8px_#FF3B4E]'
                     : hotspot.severity === 'MEDIUM'
-                      ? 'bg-[#E5A12B]'
+                      ? 'bg-[#FBBF24]'
                       : hotspot.isInstitutionHub
-                        ? 'bg-[#10A66A]'
-                        : 'bg-[#1769E0]'
+                        ? 'bg-[#34D399] shadow-[0_0_8px_#34D399]'
+                        : 'bg-[#38E1FF]'
                 }`}
               />
-              <span className="text-[11px] font-semibold text-[#102B50]">
+              <span className="text-[11px] font-semibold text-[#E6F6FF]">
                 {hotspot.isInstitutionHub
                   ? hotspot.bankShortName
                   : hotspot.locationLabel.split('·')[0].trim()}
@@ -1235,8 +1429,8 @@ export function MultiBankMap({
                 <span
                   className={`font-mono text-[9.5px] font-semibold px-1 rounded ${
                     isHigh
-                      ? 'bg-[#FEF2F3] text-[#E53945]'
-                      : 'bg-[#FFF8EB] text-[#B45309]'
+                      ? 'bg-[#FF3B4E]/20 text-[#FF8A95]'
+                      : 'bg-[#FBBF24]/20 text-[#FCD34D]'
                   }`}
                 >
                   {hotspot.activeAlertCount} alert{hotspot.activeAlertCount === 1 ? '' : 's'}
@@ -1252,7 +1446,7 @@ export function MultiBankMap({
             style={{
               transform: `translate(${Math.round(boundaryPin.x)}px, ${Math.round(boundaryPin.y)}px) translate(-50%, -100%)`,
             }}
-            className="pointer-events-none absolute top-0 left-0 z-10 px-2 py-0.5 rounded bg-white/90 border border-dashed border-[#94A3B8] font-mono text-[9.5px] font-medium text-[#475569] whitespace-nowrap"
+            className="pointer-events-none absolute top-0 left-0 z-10 px-2 py-0.5 rounded bg-[#07142A]/85 border border-dashed border-[#94A3B8] font-mono text-[9.5px] font-medium text-[#A9C8E2] whitespace-nowrap"
           >
             UNKNOWN BOUNDARY
           </div>
@@ -1266,10 +1460,10 @@ export function MultiBankMap({
               left: `${Math.min(Math.max(12, hoveredHotspot.x + 14), 460)}px`,
               top: `${Math.max(12, hoveredHotspot.y - 12)}px`,
             }}
-            className="pointer-events-none absolute z-20 w-[236px] bg-white/98 border border-[#D4E1F2] rounded-xl p-2.5 shadow-lg text-xs space-y-1.5"
+            className="pointer-events-none absolute z-20 w-[236px] bg-[#07142A]/95 border border-[#1E4A6E] rounded-xl p-2.5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] backdrop-blur-sm text-xs space-y-1.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-[#102B50] truncate">
+              <span className="font-semibold text-[#E6F6FF] truncate">
                 {hoveredHotspot.hotspot.bankName}
               </span>
               <span
@@ -1280,19 +1474,19 @@ export function MultiBankMap({
                 {hoveredHotspot.hotspot.severity}
               </span>
             </div>
-            <div className="text-[11px] text-[#475569] truncate">
+            <div className="text-[11px] text-[#A9C8E2] truncate">
               {hoveredHotspot.hotspot.locationLabel}
             </div>
-            <div className="pt-1 border-t border-[#EDF2F9] grid grid-cols-2 gap-1 text-[10.5px] font-mono">
+            <div className="pt-1 border-t border-[#12304A] grid grid-cols-2 gap-1 text-[10.5px] font-mono">
               <div>
-                <span className="text-[#64748B] block text-[9.5px]">Active Alerts</span>
-                <span className="font-semibold text-[#102B50]">
+                <span className="text-[#8FB3D1] block text-[9.5px]">Active Alerts</span>
+                <span className="font-semibold text-[#E6F6FF]">
                   {hoveredHotspot.hotspot.activeAlertCount}
                 </span>
               </div>
               <div>
-                <span className="text-[#64748B] block text-[9.5px]">Related Case</span>
-                <span className="font-semibold text-[#1769E0]">
+                <span className="text-[#8FB3D1] block text-[9.5px]">Related Case</span>
+                <span className="font-semibold text-[#7AF3FF]">
                   {hoveredHotspot.hotspot.relatedCaseId ?? 'None'}
                 </span>
               </div>
@@ -1301,38 +1495,38 @@ export function MultiBankMap({
         )}
 
         {/* Subtle 3D Camera Interaction Hint */}
-        <div className="pointer-events-none hidden sm:flex items-center gap-1.5 absolute bottom-2.5 left-3 bg-white/90 border border-[#E2EAF4] rounded-md px-2 py-0.5 text-[10px] text-[#64748B]">
+        <div className="pointer-events-none hidden sm:flex items-center gap-1.5 absolute bottom-2.5 left-3 bg-[#07142A]/80 border border-[#12304A] rounded-md px-2 py-0.5 text-[10px] text-[#8FB3D1]">
           <span>Drag to rotate 3D · Scroll to zoom · Click hotspot to inspect</span>
         </div>
       </div>
 
       {/* Concise Risk Semantics Legend Footer */}
-      <div className="px-3.5 py-2 border-t border-[#E2EAF4] bg-white flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-[#64748B] shrink-0">
+      <div className="px-3.5 py-2 border-t border-[#12304A] bg-[#06101F] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-[#8FB3D1] shrink-0">
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#E53945] inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#FF3B4E] inline-block" />
             High-Risk Signal
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#E5A12B] inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#FBBF24] inline-block" />
             Review Signal
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#1769E0] inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#38E1FF] inline-block" />
             Institution / Verified Link
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#10A66A] inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#34D399] inline-block" />
             Healthy Bank
           </span>
           {isP1 && bankScope === 'ALL_AUTHORIZED' && (
-            <span className="inline-flex items-center gap-1.5 text-[#6D52C4]">
-              <span className="w-3.5 border-t-2 border-dashed border-[#8064D8] inline-block" />
+            <span className="inline-flex items-center gap-1.5 text-[#C4B5FD]">
+              <span className="w-3.5 border-t-2 border-dashed border-[#A78BFA] inline-block" />
               Inferred Signal (Not Money Movement)
             </span>
           )}
         </div>
-        <span className="font-mono text-[10px] text-[#64748B]">
+        <span className="font-mono text-[10px] text-[#8FB3D1]">
           Signals indicate risk activity, not confirmed fund settlement
         </span>
       </div>
@@ -1345,7 +1539,7 @@ export function MultiBankMap({
         <div
           aria-hidden="true"
           onClick={() => setIsFullscreen(false)}
-          className="fixed inset-0 z-40 bg-[#102B50]/40 backdrop-blur-xs"
+          className="fixed inset-0 z-40 bg-[#010409]/70 backdrop-blur-xs"
         />
       )}
       {mapCardContent}

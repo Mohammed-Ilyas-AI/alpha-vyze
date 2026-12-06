@@ -27,7 +27,7 @@ const ravi = (over: Partial<MembershipRecord> = {}): MembershipRecord => ({
   userId: 'usr_ravi',
   organizationId: 'org_tenant-velora-demo',
   tenantId: 'tenant-velora-demo',
-  bankName: 'Velora Demo Bank',
+  bankName: 'Vaigai Bank',
   roles: ['ANALYST', 'APPROVER'],
   status: 'ACTIVE',
   createdAt: '2026-12-06T00:00:00.000Z',
@@ -43,7 +43,7 @@ async function duplicateMembershipRefused(store: IdentityStore) {
   assert.deepEqual((await store.getMembership('mem_ravi_velora'))?.roles, ['APPROVER']);
   // The same user may hold a membership in another tenant.
   await store.upsertMembership(
-    ravi({ membershipId: 'mem_ravi_orbis', tenantId: 'tenant-orbis-demo', organizationId: 'org_tenant-orbis-demo', bankName: 'Orbis Demo Bank', roles: ['ANALYST'] })
+    ravi({ membershipId: 'mem_ravi_orbis', tenantId: 'tenant-orbis-demo', organizationId: 'org_tenant-orbis-demo', bankName: 'Nandi Bank', roles: ['ANALYST'] })
   );
   assert.equal((await store.listMemberships('usr_ravi')).length, 2);
   // Empty or duplicated role lists are refused.

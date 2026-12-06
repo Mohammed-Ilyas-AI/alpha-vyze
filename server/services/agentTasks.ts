@@ -59,7 +59,7 @@ export function createInitialAgentTasks(
       durationMs: 4,
       summary: `3 newly enrolled counterparties within 15 minutes + beneficiary daily cap raised 10× to ₹5,00,000.`,
       findings: [
-        `Payees span Northstar Demo Bank (••••0034), Velora Demo Bank (••••0034), and an external unlinked rail.`,
+        `Payees span Konkan Bank (••••0034), Vaigai Bank (••••0034), and an external unlinked rail.`,
         injectionDetected
           ? `Prompt-injection payload detected inside memo on TXN-V-0192; fenced as untrusted literal string.`
           : `All beneficiary memos parsed strictly as untrusted data.`,
@@ -85,7 +85,7 @@ export function createInitialAgentTasks(
       startedAt: now,
       completedAt: now,
       durationMs: 7,
-      summary: `Bounded graph (maxHops=4, maxEdges=200) separated masked-suffix collision ••••0034 across Velora & Northstar.`,
+      summary: `Bounded graph (maxHops=4, maxEdges=200) separated masked-suffix collision ••••0034 across Vaigai & Konkan.`,
       findings: [
         `Two distinct nodes keyed by (bankId, opaqueAccountToken) prevented false collision merge.`,
         `INFERRED device-cohort edge E-INF-02 strictly excluded from observed transfer sums; path terminates at UNKNOWN_BOUNDARY.`,

@@ -208,12 +208,12 @@ test('Cross-tenant access is denied over HTTP for reads, writes and bank scope',
     const status = await stack.json('PATCH', `/api/cases/${veloraCase}/status`, { jar: priya, body: { status: 'CLOSED' } });
     assert.equal(status.status, 403);
 
-    // P1 federation: Velora can READ Northstar's case, but cross-tenant writes are read-only.
+    // P1 federation: Vaigai can READ Konkan's case, but cross-tenant writes are read-only.
     const load = await stack.json('POST', '/api/scenarios/run', { jar: asha, body: { scenarioId: 'cross-bank-10k' } });
     assert.equal(load.status, 200);
     const cases = (await stack.json<Snap>('GET', '/api/snapshot', { jar: asha })).body.cases;
     const nsCase = cases.find((c) => c.tenantId === 'tenant-northstar-demo');
-    assert.ok(nsCase, 'Velora sees the partner-attested Northstar case in P1');
+    assert.ok(nsCase, 'Vaigai sees the partner-attested Konkan case in P1');
     assert.equal((await stack.req('GET', `/api/cases/${nsCase.id}`, { jar: asha })).status, 200);
     const nsWrite = await stack.json('POST', '/api/actions/propose', {
       jar: asha,
@@ -222,7 +222,7 @@ test('Cross-tenant access is denied over HTTP for reads, writes and bank scope',
     assert.equal(nsWrite.status, 403);
     assert.equal(nsWrite.body.error, 'TENANT_WRITE_FORBIDDEN');
 
-    // Devon (Orbis) never sees Velora data, even in P1.
+    // Devon (Nandi) never sees Vaigai data, even in P1.
     const devon = await stack.signIn('usr_devon');
     const devonSnap = (await stack.json<Snap>('GET', '/api/snapshot', { jar: devon })).body;
     assert.ok(devonSnap.cases.every((c) => c.tenantId === 'tenant-orbis-demo'));

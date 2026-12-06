@@ -188,7 +188,7 @@ test('Backend bankScope enforces strict P0 single-bank isolation, P1 per-bank sc
   const orbis = DEMO_ACTORS['actor-orbis'];
   const northstar = DEMO_ACTORS['actor-northstar'];
 
-  // 1. P0 verification: Velora-only (never shows Northstar or Orbis)
+  // 1. P0 verification: Vaigai-only (never shows Konkan or Nandi)
   const p0 = await store.getSnapshot(asha, 'ALL_AUTHORIZED');
   assert.equal(p0.scenarioTier, 'P0');
   assert.equal(p0.financialTransactionCount, 200);
@@ -197,7 +197,7 @@ test('Backend bankScope enforces strict P0 single-bank isolation, P1 per-bank sc
   assert.equal(p0.connectedBanks[0].id, 'tenant-velora-demo');
   assert.ok(p0.riskHotspots.every((h) => h.bankId === 'tenant-velora-demo'));
 
-  // Requesting Northstar or Orbis in P0 must fail with HTTP 403
+  // Requesting Konkan or Nandi in P0 must fail with HTTP 403
   await assert.rejects(
     () => store.getSnapshot(asha, 'tenant-northstar-demo'),
     (err: unknown) => err instanceof DomainConflictError && err.statusCode === 403
@@ -227,23 +227,23 @@ test('Backend bankScope enforces strict P0 single-bank isolation, P1 per-bank sc
     if (a.relatedTransactionId) assert.match(a.relatedTransactionId, /^TXN-/);
   }
 
-  // Isolating Northstar via backend bankScope
-  const p1Northstar = await store.getSnapshot(asha, 'tenant-northstar-demo');
-  assert.equal(p1Northstar.financialTransactionCount, 2100);
-  assert.equal(p1Northstar.connectedBanks.length, 1);
-  assert.equal(p1Northstar.connectedBanks[0].shortName, 'Northstar');
-  assert.equal(p1Northstar.alerts.length, 1);
-  assert.equal(p1Northstar.cases.length, 1);
-  assert.match(p1Northstar.cases[0].id, /^CASE-N-/);
-  assert.ok(p1Northstar.riskHotspots.every((h) => h.bankId === 'tenant-northstar-demo'));
+  // Isolating Konkan via backend bankScope
+  const p1Konkan = await store.getSnapshot(asha, 'tenant-northstar-demo');
+  assert.equal(p1Konkan.financialTransactionCount, 2100);
+  assert.equal(p1Konkan.connectedBanks.length, 1);
+  assert.equal(p1Konkan.connectedBanks[0].shortName, 'Konkan');
+  assert.equal(p1Konkan.alerts.length, 1);
+  assert.equal(p1Konkan.cases.length, 1);
+  assert.match(p1Konkan.cases[0].id, /^CASE-N-/);
+  assert.ok(p1Konkan.riskHotspots.every((h) => h.bankId === 'tenant-northstar-demo'));
 
-  // Isolating Orbis via backend bankScope
-  const p1Orbis = await store.getSnapshot(asha, 'tenant-orbis-demo');
-  assert.equal(p1Orbis.financialTransactionCount, 1700);
-  assert.equal(p1Orbis.connectedBanks.length, 1);
-  assert.equal(p1Orbis.connectedBanks[0].shortName, 'Orbis');
-  assert.equal(p1Orbis.cases.length, 1);
-  assert.match(p1Orbis.cases[0].id, /^CASE-O-/);
+  // Isolating Nandi via backend bankScope
+  const p1Nandi = await store.getSnapshot(asha, 'tenant-orbis-demo');
+  assert.equal(p1Nandi.financialTransactionCount, 1700);
+  assert.equal(p1Nandi.connectedBanks.length, 1);
+  assert.equal(p1Nandi.connectedBanks[0].shortName, 'Nandi');
+  assert.equal(p1Nandi.cases.length, 1);
+  assert.match(p1Nandi.cases[0].id, /^CASE-O-/);
 
   // 3. Single-tenant operators attempting unauthorized cross-bank scope receive 403
   await assert.rejects(
@@ -259,7 +259,7 @@ test('Backend bankScope enforces strict P0 single-bank isolation, P1 per-bank sc
     (err: unknown) => err instanceof DomainConflictError && err.statusCode === 403
   );
 
-  // Orbis operator ALL_AUTHORIZED only returns Orbis
+  // Nandi operator ALL_AUTHORIZED only returns Nandi
   const orbisOwn = await store.getSnapshot(orbis, 'ALL_AUTHORIZED');
   assert.equal(orbisOwn.connectedBanks.length, 1);
   assert.equal(orbisOwn.connectedBanks[0].id, 'tenant-orbis-demo');

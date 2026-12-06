@@ -20,7 +20,7 @@ export interface DemoPersona {
   memberships: Array<{ membershipId: string; tenantId: TenantId; bankName: string; roles: MembershipRecord['roles'] }>;
 }
 
-const VELORA = { tenantId: 'tenant-velora-demo' as TenantId, bankName: 'Velora Demo Bank' };
+const VAIGAI = { tenantId: 'tenant-velora-demo' as TenantId, bankName: 'Vaigai Bank' };
 
 export const DEMO_PERSONAS: DemoPersona[] = [
   {
@@ -28,21 +28,21 @@ export const DEMO_PERSONAS: DemoPersona[] = [
     firebaseUid: 'fb-demo-asha',
     email: 'asha.nair@velora.demo',
     displayName: 'Asha Nair',
-    memberships: [{ membershipId: 'mem_asha_velora', ...VELORA, roles: ['ANALYST'] }],
+    memberships: [{ membershipId: 'mem_asha_velora', ...VAIGAI, roles: ['ANALYST'] }],
   },
   {
     userId: 'usr_vikram',
     firebaseUid: 'fb-demo-vikram',
     email: 'vikram.menon@velora.demo',
     displayName: 'Vikram Menon',
-    memberships: [{ membershipId: 'mem_vikram_velora', ...VELORA, roles: ['APPROVER'] }],
+    memberships: [{ membershipId: 'mem_vikram_velora', ...VAIGAI, roles: ['APPROVER'] }],
   },
   {
     userId: 'usr_meera',
     firebaseUid: 'fb-demo-meera',
     email: 'meera.krishnan@velora.demo',
     displayName: 'Meera Krishnan',
-    memberships: [{ membershipId: 'mem_meera_velora', ...VELORA, roles: ['AUDITOR'] }],
+    memberships: [{ membershipId: 'mem_meera_velora', ...VAIGAI, roles: ['AUDITOR'] }],
   },
   {
     userId: 'usr_priya',
@@ -50,7 +50,7 @@ export const DEMO_PERSONAS: DemoPersona[] = [
     email: 'priya.subramani@northstar.demo',
     displayName: 'Priya Subramani',
     memberships: [
-      { membershipId: 'mem_priya_northstar', tenantId: 'tenant-northstar-demo', bankName: 'Northstar Demo Bank', roles: ['ANALYST'] },
+      { membershipId: 'mem_priya_northstar', tenantId: 'tenant-northstar-demo', bankName: 'Konkan Bank', roles: ['ANALYST'] },
     ],
   },
   {
@@ -58,14 +58,14 @@ export const DEMO_PERSONAS: DemoPersona[] = [
     firebaseUid: 'fb-demo-devon',
     email: 'devon.rao@orbis.demo',
     displayName: 'Devon Rao',
-    memberships: [{ membershipId: 'mem_devon_orbis', tenantId: 'tenant-orbis-demo', bankName: 'Orbis Demo Bank', roles: ['ANALYST'] }],
+    memberships: [{ membershipId: 'mem_devon_orbis', tenantId: 'tenant-orbis-demo', bankName: 'Nandi Bank', roles: ['ANALYST'] }],
   },
   {
     userId: 'usr_jco',
     firebaseUid: 'fb-demo-jco',
     email: 'oversight@jco.demo',
     displayName: 'Joint Cyber Oversight',
-    memberships: [{ membershipId: 'mem_jco_velora', ...VELORA, roles: ['LAWFUL_OVERSIGHT'] }],
+    memberships: [{ membershipId: 'mem_jco_velora', ...VAIGAI, roles: ['LAWFUL_OVERSIGHT'] }],
   },
   {
     // One human holding two roles in ONE membership (ADR 0002: unique per tenant and user). Proves
@@ -75,7 +75,7 @@ export const DEMO_PERSONAS: DemoPersona[] = [
     email: 'ravi.iyer@velora.demo',
     displayName: 'Ravi Iyer',
     memberships: [
-      { membershipId: 'mem_ravi_velora', ...VELORA, roles: ['ANALYST', 'APPROVER'] },
+      { membershipId: 'mem_ravi_velora', ...VAIGAI, roles: ['ANALYST', 'APPROVER'] },
     ],
   },
 ];

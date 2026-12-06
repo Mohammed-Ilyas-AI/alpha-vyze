@@ -96,7 +96,7 @@ export function AdminSurface({
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Switch actors instantaneously to test 4-eyes approval (Vikram), read-only compliance audit (Meera), Orbis cross-tenant 403 denial &amp; UI cache wipe (Devon), or simulated lawful oversight
+              Switch actors instantaneously to test 4-eyes approval (Vikram), read-only compliance audit (Meera), Nandi cross-tenant 403 denial &amp; UI cache wipe (Devon), or simulated lawful oversight
             </p>
           </div>
 
@@ -106,7 +106,7 @@ export function AdminSurface({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl whitespace-nowrap shrink-0"
           >
             <ShieldAlert className="w-3.5 h-3.5 text-rose-600" aria-hidden="true" />
-            Test Orbis 403 Isolation
+            Test Nandi 403 Isolation
           </button>
         </div>
 

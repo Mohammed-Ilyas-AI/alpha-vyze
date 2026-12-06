@@ -33,20 +33,20 @@ export const SYNTHETIC_BANK_HUBS: Record<
   { name: string; shortName: string; city: string; coords: { lat: number; lng: number } }
 > = {
   'tenant-velora-demo': {
-    name: 'Velora Demo Bank',
-    shortName: 'Velora',
+    name: 'Vaigai Bank',
+    shortName: 'Vaigai',
     city: 'Chennai (Synthetic Hub)',
     coords: { lat: 13.0827, lng: 80.2707 },
   },
   'tenant-northstar-demo': {
-    name: 'Northstar Demo Bank',
-    shortName: 'Northstar',
+    name: 'Konkan Bank',
+    shortName: 'Konkan',
     city: 'Mumbai (Synthetic Hub)',
     coords: { lat: 19.076, lng: 72.8777 },
   },
   'tenant-orbis-demo': {
-    name: 'Orbis Demo Bank',
-    shortName: 'Orbis',
+    name: 'Nandi Bank',
+    shortName: 'Nandi',
     city: 'Bengaluru (Synthetic Hub)',
     coords: { lat: 12.9716, lng: 77.5946 },
   },
@@ -103,7 +103,7 @@ export class ReadModelService {
       throw new DomainConflictError(
         'TENANT_ISOLATION_VIOLATION',
         scenarioTier === 'P0' && actor.tenantId === 'tenant-velora-demo'
-          ? `Bank scope "${requestedBankScope}" is not active in P0 single-bank mode (Velora Demo Bank only).`
+          ? `Bank scope "${requestedBankScope}" is not active in P0 single-bank mode (Vaigai Bank only).`
           : `Access denied (403): Operator at ${actor.bankName} is not authorized to inspect ${requestedBankScope}.`,
         403
       );
@@ -131,7 +131,7 @@ export class ReadModelService {
       visibleCustomerMap[v.caseId] = v;
     }
 
-    // Synthetic total transaction counts per bank in P1 (6,200 + 2,100 + 1,700 = 10,000 exact) vs P0 (200 Velora)
+    // Synthetic total transaction counts per bank in P1 (6,200 + 2,100 + 1,700 = 10,000 exact) vs P0 (200 Vaigai)
     const p1SyntheticShare: Record<TenantId, number> = {
       'tenant-velora-demo': 6200,
       'tenant-northstar-demo': 2100,
@@ -204,8 +204,8 @@ export class ReadModelService {
           riskHotspots.push({
             id: 'hotspot-velora-noida-origin',
             bankId: 'tenant-velora-demo',
-            bankName: 'Velora Demo Bank',
-            bankShortName: 'Velora',
+            bankName: 'Vaigai Bank',
+            bankShortName: 'Vaigai',
             locationLabel: 'Noida · Untrusted Device Origin (Synthetic)',
             coords: noidaCoord,
             isInstitutionHub: false,
@@ -221,7 +221,7 @@ export class ReadModelService {
             fromCoords: noidaCoord,
             toCoords: bank.syntheticCoords,
             fromLabel: 'Noida Session Origin',
-            toLabel: 'Velora Demo Bank (Chennai)',
+            toLabel: 'Vaigai Bank (Chennai)',
             bankId: 'tenant-velora-demo',
             severity: 'HIGH_RISK',
             provenance: 'OBSERVED',
@@ -241,7 +241,7 @@ export class ReadModelService {
             id: 'arc-velora-unknown-boundary',
             fromCoords: bank.syntheticCoords,
             toCoords: boundaryCoord,
-            fromLabel: 'Velora Demo Bank',
+            fromLabel: 'Vaigai Bank',
             toLabel: 'UNKNOWN BOUNDARY (External Rail)',
             bankId: 'tenant-velora-demo',
             severity: scenarioTier === 'P0' ? 'HIGH_RISK' : 'BOUNDARY',
@@ -267,8 +267,8 @@ export class ReadModelService {
           id: 'arc-velora-northstar-hop1',
           fromCoords: veloraHub,
           toCoords: northstarHub,
-          fromLabel: 'Velora ••••4821',
-          toLabel: 'Northstar ••••0034',
+          fromLabel: 'Vaigai ••••4821',
+          toLabel: 'Konkan ••••0034',
           bankId: 'tenant-velora-demo',
           severity: 'HIGH_RISK',
           provenance: 'OBSERVED',
@@ -282,8 +282,8 @@ export class ReadModelService {
           id: 'arc-northstar-orbis-hop2',
           fromCoords: northstarHub,
           toCoords: orbisHub,
-          fromLabel: 'Northstar ••••0034',
-          toLabel: 'Orbis ••••8821',
+          fromLabel: 'Konkan ••••0034',
+          toLabel: 'Nandi ••••8821',
           bankId: 'tenant-northstar-demo',
           severity: 'REVIEW',
           provenance: 'PARTNER_ATTESTED',
@@ -297,8 +297,8 @@ export class ReadModelService {
           id: 'arc-velora-orbis-inferred',
           fromCoords: veloraHub,
           toCoords: orbisHub,
-          fromLabel: 'Velora ••••0034',
-          toLabel: 'Orbis ••••8821',
+          fromLabel: 'Vaigai ••••0034',
+          toLabel: 'Nandi ••••8821',
           bankId: 'tenant-velora-demo',
           severity: 'INFERRED',
           provenance: 'INFERRED',
@@ -311,7 +311,7 @@ export class ReadModelService {
           id: 'arc-orbis-unknown-boundary',
           fromCoords: orbisHub,
           toCoords: boundaryCoord,
-          fromLabel: 'Orbis ••••8821',
+          fromLabel: 'Nandi ••••8821',
           toLabel: 'UNKNOWN BOUNDARY',
           bankId: 'tenant-orbis-demo',
           severity: 'BOUNDARY',

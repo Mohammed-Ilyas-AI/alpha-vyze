@@ -10,7 +10,7 @@
 import type { Connection } from 'mongoose';
 
 import { computeAuditHash } from '../../../src/domain/evidenceGuard.ts';
-import { DEFAULT_VELORA_POLICY } from '../../../src/domain/riskEngine.ts';
+import { DEFAULT_VAIGAI_POLICY } from '../../../src/domain/riskEngine.ts';
 import { DomainConflictError } from '../../../src/domain/stateMachines.ts';
 import type {
   AlertRecord,
@@ -509,7 +509,7 @@ export async function createMongoDatabase(opts: MongoDatabaseOptions): Promise<M
     async get(tenantId) {
       assertPolicyReadable(tenantId);
       const row = await m.riskPolicies.findOne({ tenantId, active: true }, { doc: 1, _id: 0 }, { session: session() }).lean();
-      return (row?.doc as PolicyVersionRecord | undefined)?.policy ?? { ...DEFAULT_VELORA_POLICY, tenantId };
+      return (row?.doc as PolicyVersionRecord | undefined)?.policy ?? { ...DEFAULT_VAIGAI_POLICY, tenantId };
     },
     async save(policy: TenantRiskPolicy) {
       const tx = requireTx('riskPolicies');

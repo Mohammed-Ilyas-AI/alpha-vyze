@@ -101,7 +101,7 @@ test('Phase 4 database: memberships merged and archived, grants/sessions re-poin
   await raw('memberships').dropIndexes();
   await raw('memberships').createIndex({ tenantId: 1, userId: 1, actingRole: 1 }, { unique: true });
   await raw('tenantAccessGrants').createIndex({ expiresAtDate: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
-  const base = { userId: 'usr_ravi', organizationId: 'org_tenant-velora-demo', tenantId: 'tenant-velora-demo', bankName: 'Velora Demo Bank', status: 'ACTIVE' };
+  const base = { userId: 'usr_ravi', organizationId: 'org_tenant-velora-demo', tenantId: 'tenant-velora-demo', bankName: 'Vaigai Bank', status: 'ACTIVE' };
   await raw('memberships').insertMany([
     { ...base, membershipId: 'mem_ravi_analyst', roles: ['ANALYST'], actingRole: 'ANALYST', createdAt: '2026-11-01T00:00:00.000Z' },
     { ...base, membershipId: 'mem_ravi_approver', roles: ['APPROVER'], actingRole: 'APPROVER', createdAt: '2026-11-02T00:00:00.000Z' },

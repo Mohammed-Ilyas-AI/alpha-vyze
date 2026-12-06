@@ -172,7 +172,7 @@ export function runPersistenceContract(h: AdapterHarness, opts: { skip?: string 
       assert.equal(history[2].policy.aiKillSwitch, true);
       assert.equal(history[1].policy.outflowThresholdPaise, '50000000');
       assert.equal((await as(asha, () => db.repos.policies.get('tenant-velora-demo'))).aiKillSwitch, true);
-      // Northstar's policy is untouched and Velora's history is not readable to Northstar in P0.
+      // Konkan's policy is untouched and Vaigai's history is not readable to Konkan in P0.
       assert.equal((await as(northstar, () => db.repos.policies.history('tenant-northstar-demo'))).length, 1);
       await assert.rejects(as(northstar, () => db.repos.policies.history('tenant-velora-demo')));
     } finally {
