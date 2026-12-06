@@ -16,5 +16,13 @@ export interface Database {
   activeScenarioId(): string;
   /** Per-tenant quota counters (memory: in-process; mongo: `quotas` collection). */
   quotaStore: QuotaStore;
+  /** Readiness for GET /api/health/ready (never includes the URI or credentials). */
+  readiness(): Promise<DatabaseReadiness>;
   close(): Promise<void>;
+}
+
+export interface DatabaseReadiness {
+  ready: boolean;
+  persistence: 'memory' | 'mongo';
+  mongo?: { state: string; ping: boolean; pingMs: number | null; replicaSet: boolean };
 }

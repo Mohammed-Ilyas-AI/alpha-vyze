@@ -609,6 +609,14 @@ export async function createMongoDatabase(opts: MongoDatabaseOptions): Promise<M
     indexReport,
     dbName: opts.dbName,
     health: () => mongoHealth(conn),
+    async readiness() {
+      const h = await mongoHealth(conn);
+      return {
+        ready: h.state === 'connected' && h.ping && h.replicaSet,
+        persistence: 'mongo' as const,
+        mongo: { state: h.state, ping: h.ping, pingMs: h.pingMs, replicaSet: h.replicaSet },
+      };
+    },
     async close() {
       await closeConnection(conn);
     },

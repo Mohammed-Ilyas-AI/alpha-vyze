@@ -389,6 +389,9 @@ export function createMemoryDatabase(): MemoryDatabase {
     knownTenants,
     activeScenarioId,
     quotaStore: new MemoryQuotaStore(),
+    async readiness() {
+      return { ready: true, persistence: 'memory' as const };
+    },
     async close() {},
   };
 }

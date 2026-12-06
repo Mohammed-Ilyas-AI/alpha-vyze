@@ -226,6 +226,16 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
       },
     },
     {
+      // Readiness: persistence reachable (Mongo: connected, ping, replica set for transactions).
+      method: 'get',
+      path: '/api/health/ready',
+      auth: 'public',
+      handler: async (_req, res) => {
+        const r = await s.db.readiness();
+        res.status(r.ready ? 200 : 503).json({ status: r.ready ? 'ready' : 'not_ready', ...r });
+      },
+    },
+    {
       // Persona directory for the demo switcher: only in emulator mode (never with a real project).
       method: 'get',
       path: '/api/actors',

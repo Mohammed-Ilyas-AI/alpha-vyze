@@ -24,6 +24,7 @@ const vikram = DEMO_ACTORS['actor-vikram'];
 
 const EXPECTED_PUBLIC = new Set([
   'GET /api/health',
+  'GET /api/health/ready',
   'GET /api/actors',
   'GET /api/auth/config',
   'POST /api/auth/session',

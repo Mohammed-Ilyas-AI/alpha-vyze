@@ -10,7 +10,16 @@
  *     Start it with `npm run dev:auth`.
  *   firebase — a real Firebase project: FIREBASE_PROJECT_ID, FIREBASE_WEB_API_KEY and
  *     FIREBASE_AUTH_DOMAIN are required; the emulator is refused. Users must be provisioned in
- *     the membership store (Phase 4 adds the MongoDB-backed provisioning path).
+ *     the membership store.
+ *   In emulator mode the server binds to loopback only and refuses non-local requests
+ *   (server/identity/identityMode.ts).
+ *
+ * Persistence (ADR 0001):
+ *   PERSISTENCE=memory (default) — in-process store; data is lost on restart.
+ *   PERSISTENCE=mongo — MongoDB (Atlas or a local replica set; transactions need a replica set).
+ *     MONGODB_URI is required, MONGODB_DB defaults to alpha_vyze_dev. Workspace data, audit
+ *     chains, outbox, identity, sessions and quotas persist across restarts. Not yet the
+ *     default: Phase 5 cut-over needs a separate review.
  */
 
 import dotenv from 'dotenv';
@@ -30,7 +39,11 @@ import { attachLive, createApp, mountErrorHandler } from './server/app.ts';
 import { resolveIdentityConfig, resolveListenHost } from './server/identity/identityMode.ts';
 import { SYSTEM_ACTOR } from './server/context/requestContext.ts';
 import { seedFirebaseEmulator, seedIdentityStore } from './server/identity/devIdentitySeed.ts';
-import { MemoryIdentityStore } from './server/identity/identityStore.ts';
+import { MemoryIdentityStore, type IdentityStore } from './server/identity/identityStore.ts';
+import type { Database } from './server/persistence/database.ts';
+import { redactUri } from './server/persistence/mongo/connection.ts';
+import { MongoIdentityStore } from './server/persistence/mongo/identityStore.ts';
+import { createMongoDatabase } from './server/persistence/mongo/repositories.ts';
 import { FirebaseAdminIdentityVerifier } from './server/identity/identityVerifier.ts';
 import { SessionService } from './server/identity/sessionService.ts';
 import { createServices } from './server/services/index.ts';
@@ -66,7 +79,24 @@ async function startServer() {
     projectId: identity.firebase.projectId,
     emulatorHost: identity.emulatorHost ?? undefined,
   });
-  const identityStore = new MemoryIdentityStore();
+  const persistence = (process.env.PERSISTENCE ?? 'memory').toLowerCase();
+  let database: Database | undefined;
+  let identityStore: IdentityStore;
+  if (persistence === 'mongo') {
+    const uri = process.env.MONGODB_URI;
+    if (!uri) throw new Error('PERSISTENCE=mongo requires MONGODB_URI.');
+    const mongo = await createMongoDatabase({ uri, dbName: process.env.MONGODB_DB || 'alpha_vyze_dev' });
+    const ready = await mongo.readiness();
+    if (!ready.ready) throw new Error(`MongoDB is not ready (${JSON.stringify(ready.mongo)}). A replica set is required.`);
+    console.log(`[persistence] MongoDB ${redactUri(uri)} db=${mongo.dbName} (${mongo.indexReport.length} collections indexed).`);
+    database = mongo;
+    identityStore = new MongoIdentityStore(mongo);
+  } else if (persistence === 'memory') {
+    identityStore = new MemoryIdentityStore();
+    console.log('[persistence] in-memory (PERSISTENCE=memory): data is not persisted across restarts.');
+  } else {
+    throw new Error(`Unknown PERSISTENCE "${persistence}" (expected memory or mongo).`);
+  }
   if (identity.mode === 'emulator') {
     await seedIdentityStore(identityStore);
   }
@@ -75,6 +105,7 @@ async function startServer() {
   const services = createServices({
     objects: new LocalFsObjectStorage(path.resolve(process.cwd(), '.data', 'objects')),
     bootstrapActor: SYSTEM_ACTOR,
+    database,
   });
   await services.ready;
 
@@ -114,7 +145,10 @@ async function startServer() {
     if (stopping) return;
     stopping = true;
     httpServer.close();
-    void services.shutdown().finally(() => process.exit(0));
+    void services
+      .shutdown()
+      .then(() => services.db.close())
+      .finally(() => process.exit(0));
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

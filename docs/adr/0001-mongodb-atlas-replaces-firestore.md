@@ -290,7 +290,11 @@ This is aligned with the execution directive's phases.
    - async interfaces with `InMemory*` adapters;
    - `server.ts` handlers and the Live tool executor converted to `await`;
    - outbox semantics implemented in memory first.
-4. **Phase 4: Mongo foundation.**
+4. **Phase 4: Mongo foundation.** ✅ Implemented 2026-12-06, not the default (see
+   `docs/phase3-1-and-4-mongo-foundation.md`). Deviations recorded there: memberships are unique
+   on `(tenantId, userId, actingRole)` rather than `(tenantId, userId)` because the approved
+   persona model gives one human an analyst and an approver membership in the same bank; and the
+   first `mongod` download was about 749 MB (Windows archive with symbols), not about 100 MB.
    - connection lifecycle and health;
    - schemas and validation;
    - tenant guard (§3b);
@@ -300,7 +304,8 @@ This is aligned with the execution directive's phases.
    - append-only audit;
    - scenario runs and checkpoints;
    - outbox and receipts.
-5. **Phase 5: cut-over.**
+5. **Phase 5: cut-over.** Not started; needs a separate review. The `PERSISTENCE=mongo` switch
+   already exists as an opt-in; the default stays `memory`.
    - `PERSISTENCE=memory|mongo` (default `memory`);
    - explicit seed and migration scripts;
    - the fixture oracle must pass;
