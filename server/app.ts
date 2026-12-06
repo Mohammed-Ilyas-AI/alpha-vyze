@@ -22,7 +22,7 @@ import { z } from 'zod';
 import { SCENARIO_CATALOG } from '../src/domain/scenarioKit.ts';
 import { DomainConflictError } from '../src/domain/stateMachines.ts';
 import { formatINR, type ActorContext, type TenantId } from '../src/domain/types.ts';
-import { runWithContext, TenantContextMissingError } from './context/requestContext.ts';
+import { runWithContext, TenantContextMissingError, withSystemContext } from './context/requestContext.ts';
 import {
   attachGeminiLiveProxy,
   closeLiveSocketsForSession,
@@ -405,6 +405,9 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
         const { scenarioId } = scenarioRunSchema.parse(req.body);
         if (scenarioId === 'velora-p0-flagship' || scenarioId === 'cross-bank-10k') {
           await s.scenarios.loadScenario(scenarioId);
+          if (scenarioId === 'cross-bank-10k' && process.env.VYZE_HOSTED_DEMO === 'true' && process.env.VYZE_DEMO_ACTIVITY !== 'off') {
+            await withSystemContext('demo-activity', () => s.scenarios.seedDemoActivityAsSystem());
+          }
           res.json({ ok: true, snapshot: await snapshot() });
           return;
         }

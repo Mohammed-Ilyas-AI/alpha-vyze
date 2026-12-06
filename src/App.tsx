@@ -33,6 +33,7 @@ import { AdminSurface } from './components/AdminSurface';
 import { InvestigateSurface } from './components/InvestigateSurface';
 import { ObserveSurface } from './components/ObserveSurface';
 import { RespondSurface } from './components/RespondSurface';
+import { LiveDemoPilot } from './components/LiveDemoPilot';
 import { VoiceCommandDock } from './components/VoiceCommandDock';
 import type {
   ActionType,
@@ -138,6 +139,9 @@ export default function App() {
   const [bankMenuOpen, setBankMenuOpen] = useState(false);
   const [intelMenuOpen, setIntelMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [demoOn, setDemoOn] = useState(false);
+  const snapshotRef = useRef<WorkspaceSnapshot | null>(null);
+  snapshotRef.current = snapshot;
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const selectedCaseIdRef = useRef<string | null>(null);
 
@@ -767,6 +771,26 @@ export default function App() {
               </span>
             </button>
 
+            {/* Live Demo autopilot */}
+            <button
+              type="button"
+              data-testid="live-demo-button"
+              onClick={() => {
+                if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => undefined);
+                closeHeaderMenus();
+                setDemoOn(true);
+              }}
+              disabled={demoOn || authState !== 'signed-in'}
+              title="Run the 3-minute guided live demo (two scenarios, voice narration)"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#E53945] to-[#F97316] px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm whitespace-nowrap hover:brightness-110 disabled:opacity-60"
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inset-0 animate-ping rounded-full bg-white/80" />
+                <span className="relative h-2 w-2 rounded-full bg-white" />
+              </span>
+              Live Demo
+            </button>
+
             {/* Bank Scope & Workspace Selector */}
             <div data-header-menu className="relative">
               <button
@@ -1258,6 +1282,22 @@ export default function App() {
           </div>
 
           {/* Persistent Compact Bottom VYZE Voice Dock */}
+          {demoOn && (
+            <LiveDemoPilot
+              onClose={() => setDemoOn(false)}
+              controls={{
+                navigate: (surface, navId) => navigateTo(surface, navId),
+                runScenario: (id) => handleRunScenario(id),
+                switchActor: (id) => handleSwitchActor(id),
+                openCase: (cid) => {
+                  void handleSelectCase(cid);
+                  navigateTo('investigate', 'investigation-room');
+                },
+                selectBankScope: (scope) => handleSelectBankScope(scope),
+                getSnapshot: () => snapshotRef.current,
+              }}
+            />
+          )}
           <VoiceCommandDock
             headless
             actorId={actorId}

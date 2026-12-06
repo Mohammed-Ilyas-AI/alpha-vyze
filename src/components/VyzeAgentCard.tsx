@@ -194,6 +194,7 @@ export function VyzeAgentCard({ snapshot, onOpenCase }: { snapshot: WorkspaceSna
 
   const speakOnce = (text: string) => {
     if (!voiceRef.current || liveRef.current || !('speechSynthesis' in window)) return;
+    if ((window as unknown as { __vyzeDemo?: boolean }).__vyzeDemo) return; // the live demo narrates instead
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'en-IN';
@@ -361,6 +362,18 @@ export function VyzeAgentCard({ snapshot, onOpenCase }: { snapshot: WorkspaceSna
   };
   const handleQueryRef = useRef(handleQuery);
   handleQueryRef.current = handleQuery;
+
+  // Live demo / external callers: ask the console or close it.
+  useEffect(() => {
+    const onAsk = (e: Event) => handleQueryRef.current(String((e as CustomEvent<string>).detail ?? ''));
+    const onClose = () => setExpanded(false);
+    window.addEventListener('vyze:console-ask', onAsk);
+    window.addEventListener('vyze:console-close', onClose);
+    return () => {
+      window.removeEventListener('vyze:console-ask', onAsk);
+      window.removeEventListener('vyze:console-close', onClose);
+    };
+  }, []);
 
   // Server answers (typed / fallback) land in the conversation and are spoken unless muted.
   useEffect(() => {
