@@ -121,6 +121,37 @@ export function runPersistenceContract(h: AdapterHarness): void {
     }
   });
 
+  t('self-approval: refused, audited on the proposal tenant chain, survives the rollback', async () => {
+    const db = await h.open();
+    const s = await boot(db);
+    try {
+      const p = await proposeHold(s);
+      // A second human in the same tenant proposes; the same human may not approve it.
+      const selfApprover = { ...asha, role: 'APPROVER' as const };
+      await assert.rejects(
+        as(selfApprover, () => s.actions.approve(p.id, p.revision)),
+        (e: unknown) => e instanceof DomainConflictError && e.code === 'FOUR_EYES_VIOLATION'
+      );
+      const entries = await sys(() => db.repos.audit.listReadable());
+      const denied = entries.filter((e) => e.eventType === 'SELF_APPROVAL_PROHIBITED');
+      assert.equal(denied.length, 1);
+      assert.equal(denied[0].tenantId, p.tenantId);
+      assert.equal(denied[0].actorId, asha.actorId);
+      assert.equal(denied[0].entityId, p.id);
+      assert.ok(denied[0].summary.includes(p.actionExecutionKey));
+      // No approval, no execution request, proposal unchanged.
+      assert.equal((await as(asha, () => db.repos.actions.get(p.id)))?.status, 'APPROVAL_REQUIRED');
+      assert.equal(await sys(() => db.repos.executionRequests.get(p.actionExecutionKey)), null);
+      verifyChains(entries);
+      // A distinct approver still succeeds afterwards and the chain stays valid.
+      await as(vikram, () => s.actions.approve(p.id, p.revision));
+      verifyChains(await sys(() => db.repos.audit.listReadable()));
+    } finally {
+      await s.shutdown();
+      await db.close();
+    }
+  });
+
   t('policy versions: append-only history, one active version, tenant-isolated', async () => {
     const db = await h.open();
     const s = await boot(db);

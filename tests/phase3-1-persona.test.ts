@@ -95,10 +95,20 @@ test('4-eyes holds across roles and sessions of one human, in both directions', 
     assert.equal(self.status, 403);
     assert.equal(self.body.error, 'FOUR_EYES_VIOLATION');
 
-    // The denied attempt changes nothing: no approval entry, no execution request.
-    // (Four-eyes denials are not audit entries today; adding one would change the golden oracle.)
+    // The denied attempt changes no financial state: no approval entry, no execution request.
+    // Phase 4.1: the refusal itself is audited on the proposal's tenant chain, naming the
+    // canonical userIds, the action, the tenant and the request reference.
     const entries = await auditFor(stack, proposed.body.proposal.id);
     assert.ok(!entries.some((e) => e.eventType === 'ACTION_APPROVED'));
+    const denied = entries.filter((e) => e.eventType === 'SELF_APPROVAL_PROHIBITED');
+    assert.equal(denied.length, 1);
+    assert.equal(denied[0].actorId, 'usr_ravi');
+    assert.equal(denied[0].actorRole, 'APPROVER');
+    assert.equal(denied[0].tenantId, 'tenant-velora-demo');
+    assert.equal(denied[0].entityId, proposed.body.proposal.id);
+    assert.match(denied[0].summary, /usr_ravi \(APPROVER\) attempted to approve HOLD_PAYMENT/);
+    assert.match(denied[0].summary, /proposed by usr_ravi in tenant-velora-demo/);
+    assert.ok(denied[0].summary.includes(proposed.body.proposal.actionExecutionKey), 'request reference recorded');
     const pending = await withSystemContext('test', () =>
       stack.services.deps.repos.executionRequests.get(proposed.body.proposal.actionExecutionKey)
     );

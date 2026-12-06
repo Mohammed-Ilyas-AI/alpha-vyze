@@ -18433,12 +18433,22 @@
      "tenantId": "tenant-velora-demo"
     },
     {
+     "actorId": "actor-asha",
+     "actorRole": "ANALYST",
+     "entityId": "ACT-0001",
+     "entityType": "ACTION",
+     "eventType": "SELF_APPROVAL_PROHIBITED",
+     "seq": 3,
+     "summary": "403 Self-approval prohibited: actor-asha (ANALYST) attempted to approve HOLD_PAYMENT ACT-0001 proposed by actor-asha in tenant-velora-demo; request exec::tenant-velora-demo::CASE-V-001::HOLD_PAYMENT::TXN-V-0191::1 at revision 1.",
+     "tenantId": "tenant-velora-demo"
+    },
+    {
      "actorId": "actor-vikram",
      "actorRole": "APPROVER",
      "entityId": "ACT-0001",
      "entityType": "ACTION",
      "eventType": "ACTION_APPROVED",
-     "seq": 3,
+     "seq": 4,
      "summary": "4-eyes approved HOLD_PAYMENT by Vikram Menon (distinct from proposer Asha Nair). Ready for connector dispatch.",
      "tenantId": "tenant-velora-demo"
     },
@@ -18448,7 +18458,7 @@
      "entityId": "RCPT-0001",
      "entityType": "RECEIPT",
      "eventType": "ACTION_EXECUTED",
-     "seq": 4,
+     "seq": 5,
      "summary": "Mock-bank acknowledged HOLD on TXN-V-0191 (PENDING -> HELD) [SIMULATED_EXECUTION]. Key=exec::tenant-velora-demo::CASE-V-001::HOLD_PAYMENT::TXN-V-0191::1",
      "tenantId": "tenant-velora-demo"
     },
@@ -18458,7 +18468,7 @@
      "entityId": "RCPT-0001",
      "entityType": "RECEIPT",
      "eventType": "ACTION_IDEMPOTENT_REPLAY",
-     "seq": 5,
+     "seq": 6,
      "summary": "Idempotent replay guarded for key exec::tenant-velora-demo::CASE-V-001::HOLD_PAYMENT::TXN-V-0191::1: returned existing receipt RCPT-0001 without duplicate bank hold.",
      "tenantId": "tenant-velora-demo"
     },
@@ -18468,7 +18478,7 @@
      "entityId": "ACT-0002",
      "entityType": "ACTION",
      "eventType": "ACTION_PROPOSED",
-     "seq": 6,
+     "seq": 7,
      "summary": "Proposed HOLD_PAYMENT on TXN-V-0171 (APPROVAL_REQUIRED; NOT executed yet).",
      "tenantId": "tenant-velora-demo"
     },
@@ -18478,7 +18488,7 @@
      "entityId": "ACT-0002",
      "entityType": "ACTION",
      "eventType": "ACTION_APPROVED",
-     "seq": 7,
+     "seq": 8,
      "summary": "4-eyes approved HOLD_PAYMENT by Vikram Menon (distinct from proposer Asha Nair). Ready for connector dispatch.",
      "tenantId": "tenant-velora-demo"
     },
@@ -18488,7 +18498,7 @@
      "entityId": "ACT-0002",
      "entityType": "RECEIPT",
      "eventType": "ACTION_EXECUTION_REFUSED",
-     "seq": 8,
+     "seq": 9,
      "summary": "Mock-bank connector refused HOLD_PAYMENT on TXN-V-0171: Refused: payment is already SETTLED with external finality and cannot be placed on HOLD. Initiate dispute/recall workflow instead.",
      "tenantId": "tenant-velora-demo"
     },
@@ -18498,7 +18508,7 @@
      "entityId": "ACT-0003",
      "entityType": "ACTION",
      "eventType": "ACTION_PROPOSED",
-     "seq": 9,
+     "seq": 10,
      "summary": "Proposed FREEZE_BENEFICIARY (APPROVAL_REQUIRED; NOT executed yet).",
      "tenantId": "tenant-velora-demo"
     },
@@ -18508,7 +18518,7 @@
      "entityId": "ACT-0003",
      "entityType": "ACTION",
      "eventType": "ACTION_REJECTED",
-     "seq": 10,
+     "seq": 11,
      "summary": "Rejected FREEZE_BENEFICIARY: Insufficient grounds",
      "tenantId": "tenant-velora-demo"
     }

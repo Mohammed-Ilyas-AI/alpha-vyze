@@ -29,7 +29,7 @@ import { scenarioRunIdFor, type ExecutionRequest, type OutboxRecord } from '../r
 import type { AccessService } from './accessService.ts';
 import type { CaseService } from './caseService.ts';
 import type { OutboxDispatcher } from './outboxDispatcher.ts';
-import { audit, emit, nowIso, type ServiceDeps } from './support.ts';
+import { audit, auditDenial, emit, nowIso, type ServiceDeps } from './support.ts';
 
 const PENDING_DISPATCH: ExecutionRequest['status'][] = ['PENDING', 'DISPATCHING', 'EXECUTION_UNKNOWN'];
 
@@ -180,8 +180,27 @@ export class ActionService {
     return uow.run(async (tx) => {
       const proposal = await this.getActionOrThrow(actionId);
       const policy = await repos.policies.get(proposal.tenantId);
-      // 4-eyes compares canonical user ids: the same human under another membership cannot approve.
-      assertFourEyesApproval(proposal, actor.actorId, expectedRevision, policy.requireFourEyesApproval);
+      // 4-eyes compares canonical user ids: the same human in another role or session cannot approve.
+      try {
+        assertFourEyesApproval(proposal, actor.actorId, expectedRevision, policy.requireFourEyesApproval);
+      } catch (err) {
+        if (err instanceof DomainConflictError && err.code === 'FOUR_EYES_VIOLATION') {
+          // Phase 4.1: the refused self-approval is itself an audit event on the proposal's tenant
+          // chain. It is written after this transaction rolls back, so it survives the refusal.
+          await auditDenial(this.deps, {
+            actor,
+            eventType: 'SELF_APPROVAL_PROHIBITED',
+            entityType: 'ACTION',
+            entityId: proposal.id,
+            summary:
+              `403 Self-approval prohibited: ${actor.actorId} (${actor.role}) attempted to approve ` +
+              `${proposal.actionType} ${proposal.id} proposed by ${proposal.proposerId} in ${proposal.tenantId}; ` +
+              `request ${proposal.actionExecutionKey} at revision ${expectedRevision}.`,
+            tenantId: proposal.tenantId,
+          });
+        }
+        throw err;
+      }
       this.access.assertCanOperate('Auditor role cannot approve financial actions.', actor);
       this.access.assertApprover(actor);
       assertActionTransition(proposal.status, 'APPROVED');
