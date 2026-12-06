@@ -9,8 +9,8 @@
  * resolve(token): loads the session, checks expiry / idle timeout / revocation, re-loads the
  *   active membership and its grants, and builds the verified UserContext. Nothing from the
  *   request body, headers or query participates.
- * selectMembership(): a REQUEST to switch tenant; succeeds only for the user's own active
- *   membership.
+ * selectMembership(): a REQUEST to switch tenant and/or acting role; succeeds only for the
+ *   user's own active membership and a role that membership holds.
  * Revocation (logout, "sign out everywhere", failed sensitive re-check) notifies listeners so
  * SSE streams and Live sockets bound to the session are closed.
  */
@@ -24,6 +24,7 @@ import {
   type GrantRecord,
   type IdentityStore,
   type MembershipRecord,
+  type MembershipRole,
   type SessionRecord,
   type UserRecord,
 } from './identityStore.ts';
@@ -122,6 +123,7 @@ export class SessionService {
       userId: user.userId,
       firebaseUid: identity.firebaseUid,
       activeMembershipId: memberships[0].membershipId,
+      activeRole: memberships[0].roles[0],
       csrfToken: randomBytes(24).toString('base64url'),
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + this.ttlMs).toISOString(),
@@ -173,7 +175,15 @@ export class SessionService {
       );
     }
     const grants = (await this.store.listGrants(membership.membershipId)).filter((g) => !g.revokedAt);
-    const role = membership.roles[0];
+    const role = session.activeRole ?? membership.roles[0];
+    if (!role || !membership.roles.includes(role)) {
+      // The membership's roles changed after the role was selected: fail closed.
+      throw new DomainConflictError(
+        'ROLE_NOT_IN_MEMBERSHIP',
+        'Your active role is no longer granted by this membership. Sign in again.',
+        403
+      );
+    }
     const actor: ActorContext = {
       actorId: user.userId,
       displayName: user.displayName,
@@ -213,19 +223,26 @@ export class SessionService {
       user: { userId: resolved.user.userId, email: resolved.user.email, displayName: resolved.user.displayName },
       actor: resolved.context.actor,
       activeMembershipId: resolved.membership.membershipId,
-      memberships: memberships.map((m) => ({
-        membershipId: m.membershipId,
-        tenantId: m.tenantId,
-        bankName: m.bankName,
-        role: m.roles[0],
-        active: m.membershipId === resolved.membership.membershipId,
-      })),
+      // One entry per (membership, role) so the existing switcher can offer every role the user
+      // holds; the shape of each entry is unchanged.
+      memberships: memberships.flatMap((m) =>
+        m.roles.map((role) => ({
+          membershipId: m.membershipId,
+          tenantId: m.tenantId,
+          bankName: m.bankName,
+          role,
+          active: m.membershipId === resolved.membership.membershipId && role === resolved.context.actor.role,
+        }))
+      ),
       expiresAt: resolved.session.expiresAt,
     };
   }
 
-  /** Tenant selection is a request: only the session user's own ACTIVE membership is accepted. */
-  async selectMembership(session: SessionRecord, membershipId: string): Promise<SessionRecord> {
+  /**
+   * Tenant / role selection is a request: only the session user's own ACTIVE membership and a
+   * role that membership holds are accepted. Omitting the role selects the membership's first.
+   */
+  async selectMembership(session: SessionRecord, membershipId: string, role?: MembershipRole): Promise<SessionRecord> {
     const m = await this.store.getMembership(membershipId);
     if (!m || m.userId !== session.userId || m.status !== 'ACTIVE') {
       throw new DomainConflictError(
@@ -234,7 +251,20 @@ export class SessionService {
         403
       );
     }
-    const next = { ...session, activeMembershipId: m.membershipId, csrfToken: randomBytes(24).toString('base64url') };
+    const activeRole = role ?? m.roles[0];
+    if (!m.roles.includes(activeRole)) {
+      throw new DomainConflictError(
+        'ROLE_NOT_IN_MEMBERSHIP',
+        'Access denied (403): that membership does not grant the requested role.',
+        403
+      );
+    }
+    const next: SessionRecord = {
+      ...session,
+      activeMembershipId: m.membershipId,
+      activeRole,
+      csrfToken: randomBytes(24).toString('base64url'),
+    };
     await this.store.updateSession(next);
     return next;
   }

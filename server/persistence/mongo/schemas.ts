@@ -238,16 +238,22 @@ export const RAW_COLLECTIONS = {
       organizationId: { type: String, required: true },
       tenantId: { type: String, required: true, match: TENANT_ID_PATTERN },
       bankName: { type: String, required: true },
-      roles: { type: [String], required: true },
-      actingRole: { type: String, required: true, enum: ['ANALYST', 'APPROVER', 'AUDITOR', 'LAWFUL_OVERSIGHT'] },
+      roles: {
+        type: [{ type: String, enum: ['ANALYST', 'APPROVER', 'AUDITOR', 'LAWFUL_OVERSIGHT'] }],
+        required: true,
+        validate: {
+          validator: (v: string[]) => Array.isArray(v) && v.length > 0 && new Set(v).size === v.length,
+          message: 'roles must be a non-empty list without duplicates',
+        },
+      },
       status: { type: String, required: true, enum: ['ACTIVE', 'SUSPENDED', 'REVOKED'] },
       createdAt: isoField(true),
     },
     indexes: [
       [{ membershipId: 1 }, { unique: true }],
-      // One membership per user, tenant and acting role (ADR 0002: one human may hold an analyst
-      // and an approver membership in the same bank; 4-eyes compares the canonical userId).
-      [{ tenantId: 1, userId: 1, actingRole: 1 }, { unique: true }],
+      // ADR 0002 §2.1: exactly one membership per (tenant, user); the roles the user holds there
+      // are in roles[] and the session selects the active one. 4-eyes compares the canonical userId.
+      [{ tenantId: 1, userId: 1 }, { unique: true }],
       [{ userId: 1 }],
     ],
   },
@@ -267,8 +273,8 @@ export const RAW_COLLECTIONS = {
       revokedAt: isoField(false),
     },
     indexes: [[{ grantId: 1 }, { unique: true }], [{ granteeTenantId: 1, expiresAt: 1 }], [{ membershipId: 1 }]],
-    // Expired grants are removed 90 days after expiry (they are already ignored at expiry).
-    ttl: { field: 'expiresAtDate', expireAfterSeconds: 90 * 24 * 3600 },
+    // No TTL (Phase 4.1): expired and revoked grants are KEPT, because audit entries written under
+    // lawful oversight reference them. A reviewed, explicit retention policy will replace this.
   },
   sessions: {
     name: 'sessions',
@@ -280,6 +286,7 @@ export const RAW_COLLECTIONS = {
       userId: { type: String, required: true },
       firebaseUid: { type: String, required: true },
       activeMembershipId: { type: String, required: true },
+      activeRole: { type: String, enum: ['ANALYST', 'APPROVER', 'AUDITOR', 'LAWFUL_OVERSIGHT'] },
       csrfToken: { type: String, required: true },
       createdAt: isoField(true),
       expiresAt: isoField(true),

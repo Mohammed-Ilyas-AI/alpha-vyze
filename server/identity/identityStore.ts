@@ -28,7 +28,11 @@ export interface MembershipRecord {
   organizationId: string;
   tenantId: TenantId;
   bankName: string;
-  /** The first role is the membership's acting role. */
+  /**
+   * Every role the user holds in this tenant (ADR 0002 §2.1). One membership per (tenantId,
+   * userId); the session chooses which role is active, validated against this list. The first
+   * role is the default when a session has not selected one.
+   */
   roles: MembershipRole[];
   status: 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
   createdAt: string;
@@ -48,6 +52,8 @@ export interface SessionRecord {
   userId: string;
   firebaseUid: string;
   activeMembershipId: string;
+  /** Role the session is acting in; must be one of the active membership's roles. */
+  activeRole?: MembershipRole;
   csrfToken: string;
   createdAt: string;
   expiresAt: string;
@@ -104,6 +110,15 @@ export class MemoryIdentityStore implements IdentityStore {
     return m ? { ...m, roles: [...m.roles] } : null;
   }
   async upsertMembership(m: MembershipRecord) {
+    // Mirrors the MongoDB unique index (tenantId, userId).
+    for (const other of this.memberships.values()) {
+      if (other.membershipId !== m.membershipId && other.tenantId === m.tenantId && other.userId === m.userId) {
+        throw new Error(`MEMBERSHIP_DUPLICATE: ${m.userId} already has membership ${other.membershipId} in ${m.tenantId}`);
+      }
+    }
+    if (m.roles.length === 0 || new Set(m.roles).size !== m.roles.length) {
+      throw new Error('MEMBERSHIP_ROLES_INVALID: roles must be a non-empty list without duplicates');
+    }
     this.memberships.set(m.membershipId, { ...m, roles: [...m.roles] });
   }
   async listGrants(membershipId: string) {

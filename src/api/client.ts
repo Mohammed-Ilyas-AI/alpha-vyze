@@ -198,12 +198,15 @@ export async function getSessionSummary(): Promise<SessionSummary> {
   return readJson<SessionSummary>(await authedFetch('/api/auth/session'));
 }
 
-/** Requests a switch to another of the user's own memberships (validated by the server). */
-export async function selectMembership(membershipId: string): Promise<SessionSummary> {
+/**
+ * Requests a switch to another of the user's own memberships and/or roles. The server validates
+ * that the membership is the user's own and that it grants the role.
+ */
+export async function selectMembership(membershipId: string, role?: ActorContext['role']): Promise<SessionSummary> {
   const res = await authedFetch('/api/auth/active-membership', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ membershipId }),
+    body: JSON.stringify(role ? { membershipId, role } : { membershipId }),
   });
   const summary = await readJson<SessionSummary>(res);
   sessionActorId = summary.actor.actorId;

@@ -8,7 +8,7 @@ import http from 'node:http';
 import { attachLive, createApp, mountErrorHandler, type AppDeps, type RouteDecision } from '../../server/app.ts';
 import { SYSTEM_ACTOR } from '../../server/context/requestContext.ts';
 import { DEMO_PERSONAS, seedIdentityStore } from '../../server/identity/devIdentitySeed.ts';
-import { MemoryIdentityStore } from '../../server/identity/identityStore.ts';
+import { MemoryIdentityStore, type IdentityStore } from '../../server/identity/identityStore.ts';
 import { FakeIdentityVerifier } from '../../server/identity/identityVerifier.ts';
 import { SessionService, type SessionOptions } from '../../server/identity/sessionService.ts';
 import { createServices, type CreateServicesOptions, type VyzeServices } from '../../server/services/index.ts';
@@ -36,13 +36,13 @@ export interface TestStack {
   services: VyzeServices;
   sessions: SessionService;
   verifier: FakeIdentityVerifier;
-  identityStore: MemoryIdentityStore;
+  identityStore: IdentityStore;
   routeDecisions: RouteDecision[];
   app: ReturnType<typeof createApp>['app'];
   server: http.Server;
   port: number;
   base: string;
-  signIn(userId: string, opts?: { authTimeSec?: number; membershipId?: string }): Promise<Jar>;
+  signIn(userId: string, opts?: { authTimeSec?: number; membershipId?: string; role?: string }): Promise<Jar>;
   req(method: string, path: string, opts?: ReqOptions): Promise<Response>;
   json<T = Record<string, unknown>>(method: string, path: string, opts?: ReqOptions): Promise<{ status: number; body: T }>;
   close(): Promise<void>;
@@ -60,9 +60,14 @@ export function cookieFrom(res: Response, name: string): string | undefined {
 }
 
 export async function createTestStack(
-  opts: { services?: CreateServicesOptions; sessions?: SessionOptions } = {}
+  opts: {
+    services?: CreateServicesOptions;
+    sessions?: SessionOptions;
+    /** Identity store (Phase 5: MongoIdentityStore for HTTP tests on MongoDB). Default: memory. */
+    identityStore?: IdentityStore;
+  } = {}
 ): Promise<TestStack> {
-  const identityStore = new MemoryIdentityStore();
+  const identityStore = opts.identityStore ?? new MemoryIdentityStore();
   await seedIdentityStore(identityStore);
   const verifier = new FakeIdentityVerifier();
   const sessions = new SessionService(identityStore, verifier, opts.sessions);
@@ -116,7 +121,7 @@ export async function createTestStack(
     return { status: res.status, body: (text ? JSON.parse(text) : {}) as T };
   };
 
-  const signIn = async (userId: string, so: { authTimeSec?: number; membershipId?: string } = {}): Promise<Jar> => {
+  const signIn = async (userId: string, so: { authTimeSec?: number; membershipId?: string; role?: string } = {}): Promise<Jar> => {
     const persona = DEMO_PERSONAS.find((p) => p.userId === userId);
     if (!persona) throw new Error(`unknown persona ${userId}`);
     const cfg = await req('GET', '/api/auth/config');
@@ -141,8 +146,10 @@ export async function createTestStack(
       sessionId: body.sessionId,
       userId,
     };
-    if (so.membershipId) {
-      const sw = await req('POST', '/api/auth/active-membership', { jar, body: { membershipId: so.membershipId } });
+    if (so.membershipId || so.role) {
+      const membershipId = so.membershipId ?? persona.memberships[0].membershipId;
+      const body = so.role ? { membershipId, role: so.role } : { membershipId };
+      const sw = await req('POST', '/api/auth/active-membership', { jar, body });
       if (sw.status !== 200) throw new Error(`membership switch failed ${sw.status}: ${await sw.text()}`);
       jar = { ...jar, csrf: cookieFrom(sw, 'vyze_csrf') as string };
     }

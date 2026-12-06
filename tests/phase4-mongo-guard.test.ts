@@ -417,7 +417,10 @@ test('indexes: ADR 0001 unique and compound indexes exist', async () => {
   assert.ok(idx.riskPolicies.some((i) => i.name === 'one_active_policy_per_tenant' && i.unique));
   assert.ok(has('replayCheckpoints', { tenantId: 1, runId: 1, chunk: 1 }, true));
   assert.ok(has('customerVerifications', { tenantId: 1, key: 1 }, true));
-  assert.ok(has('memberships', { tenantId: 1, userId: 1, actingRole: 1 }, true));
+  // Phase 4.1 / ADR 0002: one membership per (tenant, user); grants are never TTL-deleted.
+  assert.ok(has('memberships', { tenantId: 1, userId: 1 }, true));
+  assert.ok(!idx.memberships.some((i) => JSON.stringify(i.key).includes('actingRole')));
+  assert.ok(!idx.tenantAccessGrants.some((i) => i.ttl !== undefined), 'no TTL on tenantAccessGrants');
   assert.ok(has('users', { emailLower: 1 }, true));
   assert.ok(idx.sessions.some((i) => i.ttl !== undefined));
   assert.ok(idx.quotas.some((i) => i.ttl === 0));
@@ -434,7 +437,8 @@ test('persistent sessions: identity data and sessions survive a restart', async 
     sessionId: 'sess_restart_probe',
     userId: 'usr_ravi',
     firebaseUid: ravi.firebaseUid,
-    activeMembershipId: 'mem_ravi_approver',
+    activeMembershipId: 'mem_ravi_velora',
+    activeRole: 'APPROVER',
     csrfToken: 'csrf-probe',
     createdAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + 3600_000).toISOString(),
@@ -445,7 +449,8 @@ test('persistent sessions: identity data and sessions survive a restart', async 
   store = new MongoIdentityStore(db);
   const s = await store.getSessionByTokenHash(hashSessionToken('opaque-cookie-value'));
   assert.equal(s?.sessionId, 'sess_restart_probe');
-  assert.equal(s?.activeMembershipId, 'mem_ravi_approver');
+  assert.equal(s?.activeMembershipId, 'mem_ravi_velora');
+  assert.equal(s?.activeRole, 'APPROVER');
   assert.equal((await store.getUser('usr_ravi'))?.email, ravi.email);
   const grants = await store.listGrants('mem_jco_velora');
   assert.equal(grants.length, 1);

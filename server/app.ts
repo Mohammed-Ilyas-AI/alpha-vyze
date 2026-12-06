@@ -103,7 +103,13 @@ const bankScopeSchema = z
   .enum(['ALL_AUTHORIZED', 'tenant-velora-demo', 'tenant-northstar-demo', 'tenant-orbis-demo'])
   .default('ALL_AUTHORIZED');
 const signInSchema = z.object({ idToken: z.string().min(20).max(8192) });
-const membershipSchema = z.object({ membershipId: z.string().min(3).max(80) });
+const membershipSchema = z
+  .object({
+    membershipId: z.string().min(3).max(80),
+    // Optional acting role; validated server-side against the membership's roles.
+    role: z.enum(['ANALYST', 'APPROVER', 'AUDITOR', 'LAWFUL_OVERSIGHT']).optional(),
+  })
+  .strict();
 const scenarioRunSchema = z.object({ scenarioId: z.string().min(2).max(40) });
 const caseStatusSchema = z.object({
   status: z.enum(['NEW', 'INVESTIGATING', 'ACTION_PENDING', 'AWAITING_CUSTOMER', 'RESOLVED', 'ESCALATED', 'CLOSED']),
@@ -318,8 +324,8 @@ export function buildRoutes(deps: AppDeps): RouteDef[] {
       auth: 'session',
       handler: async (req, res, session) => {
         const current = requireSession(session);
-        const { membershipId } = membershipSchema.parse(req.body);
-        const next = await sessions.selectMembership(current.session, membershipId);
+        const { membershipId, role } = membershipSchema.parse(req.body);
+        const next = await sessions.selectMembership(current.session, membershipId, role);
         // Streams and sockets were authorized for the previous membership: end them.
         s.deps.hub.closeSession(next.sessionId);
         closeLiveSocketsForSession(next.sessionId, 'Membership changed');

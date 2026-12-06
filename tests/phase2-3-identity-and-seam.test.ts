@@ -143,21 +143,42 @@ test('Membership selection: only your own active membership; switching rotates C
     assert.equal(me.body.actor.tenantId, 'tenant-northstar-demo', 'failed selection changes nothing');
 
     const ravi = await stack.signIn('usr_ravi');
-    const summary = await stack.json<{ memberships: Array<{ membershipId: string; active: boolean }>; actor: { role: string } }>(
-      'GET',
-      '/api/auth/session',
-      { jar: ravi }
+    const summary = await stack.json<{
+      memberships: Array<{ membershipId: string; role: string; active: boolean }>;
+      actor: { role: string };
+    }>('GET', '/api/auth/session', { jar: ravi });
+    // ADR 0002: one membership per (tenant, user) holding both roles; the switcher lists each role.
+    assert.deepEqual(
+      summary.body.memberships.map((m) => `${m.membershipId}:${m.role}:${m.active}`),
+      ['mem_ravi_velora:ANALYST:true', 'mem_ravi_velora:APPROVER:false']
     );
-    assert.equal(summary.body.memberships.length, 2);
     assert.equal(summary.body.actor.role, 'ANALYST');
 
-    const sw = await stack.req('POST', '/api/auth/active-membership', { jar: ravi, body: { membershipId: 'mem_ravi_approver' } });
+    // A role the membership does not grant is refused and changes nothing.
+    const notGranted = await stack.json('POST', '/api/auth/active-membership', {
+      jar: ravi,
+      body: { membershipId: 'mem_ravi_velora', role: 'AUDITOR' },
+    });
+    assert.equal(notGranted.status, 403);
+    assert.equal(notGranted.body.error, 'ROLE_NOT_IN_MEMBERSHIP');
+    // Unknown fields (e.g. a smuggled tenantId) are rejected outright.
+    const smuggled = await stack.json('POST', '/api/auth/active-membership', {
+      jar: ravi,
+      body: { membershipId: 'mem_ravi_velora', role: 'APPROVER', tenantId: 'tenant-orbis-demo' },
+    });
+    assert.equal(smuggled.status, 400);
+
+    const sw = await stack.req('POST', '/api/auth/active-membership', {
+      jar: ravi,
+      body: { membershipId: 'mem_ravi_velora', role: 'APPROVER' },
+    });
     assert.equal(sw.status, 200);
     const newCsrf = cookieFrom(sw, 'vyze_csrf') as string;
     assert.ok(newCsrf && newCsrf !== ravi.csrf, 'CSRF token rotates on membership change');
-    const after = (await sw.json()) as { actor: { role: string; actorId: string } };
+    const after = (await sw.json()) as { actor: { role: string; actorId: string; tenantId: string } };
     assert.equal(after.actor.role, 'APPROVER');
-    assert.equal(after.actor.actorId, 'usr_ravi', 'the canonical userId is unchanged across memberships');
+    assert.equal(after.actor.actorId, 'usr_ravi', 'the canonical userId is unchanged across roles');
+    assert.equal(after.actor.tenantId, 'tenant-velora-demo');
 
     // The old CSRF token no longer works.
     const stale = await stack.json('POST', '/api/brief', { jar: ravi, body: {} });
@@ -210,7 +231,7 @@ test('Cross-tenant access is denied over HTTP for reads, writes and bank scope',
 
 // ------------------------------------------------------------------ 4-eyes
 
-test('4-eyes compares the canonical userId: one human cannot approve their own proposal from another membership', async () => {
+test('4-eyes compares the canonical userId: one human cannot approve their own proposal from another role', async () => {
   await withStack(async (stack) => {
     const raviAnalyst = await stack.signIn('usr_ravi');
     const caseId = (await stack.json<Snap>('GET', '/api/snapshot', { jar: raviAnalyst })).body.cases[0].id;
@@ -222,7 +243,7 @@ test('4-eyes compares the canonical userId: one human cannot approve their own p
     assert.equal(proposed.status, 201);
     assert.equal(proposed.body.proposal.proposerId, 'usr_ravi');
 
-    const raviApprover = await stack.signIn('usr_ravi', { membershipId: 'mem_ravi_approver' });
+    const raviApprover = await stack.signIn('usr_ravi', { role: 'APPROVER' });
     const self = await stack.json('POST', `/api/actions/${proposed.body.proposal.id}/approve`, {
       jar: raviApprover,
       body: { expectedRevision: proposed.body.proposal.revision },

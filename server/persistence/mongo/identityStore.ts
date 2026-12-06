@@ -72,8 +72,9 @@ export class MongoIdentityStore implements IdentityStore {
     return this.sys('upsert-membership', async () => {
       await this.m.memberships.updateOne(
         { membershipId: mem.membershipId },
-        { $set: { ...mem, actingRole: mem.roles[0] } },
-        { upsert: true, runValidators: true }
+        // actingRole is the pre-ADR-0002 field; migration 002 removes it from old documents.
+        { $set: { ...mem }, $unset: { actingRole: 1 } },
+        { upsert: true, runValidators: true, strict: false }
       );
     });
   }
@@ -111,7 +112,7 @@ export class MongoIdentityStore implements IdentityStore {
   updateSession(s: SessionRecord) {
     return this.sys('update-session', async () => {
       const unset: Rec = {};
-      for (const k of ['revokedAt', 'revokedReason', 'userAgent', 'ipHash'] as const) if (s[k] === undefined) unset[k] = 1;
+      for (const k of ['revokedAt', 'revokedReason', 'userAgent', 'ipHash', 'activeRole'] as const) if (s[k] === undefined) unset[k] = 1;
       await this.m.sessions.updateOne(
         { sessionIdHash: s.sessionIdHash },
         { $set: { ...s, expiresAtDate: new Date(s.expiresAt) }, ...(Object.keys(unset).length ? { $unset: unset } : {}) },

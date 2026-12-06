@@ -17,7 +17,7 @@ export interface DemoPersona {
   firebaseUid: string;
   email: string;
   displayName: string;
-  memberships: Array<{ membershipId: string; tenantId: TenantId; bankName: string; role: MembershipRecord['roles'][number] }>;
+  memberships: Array<{ membershipId: string; tenantId: TenantId; bankName: string; roles: MembershipRecord['roles'] }>;
 }
 
 const VELORA = { tenantId: 'tenant-velora-demo' as TenantId, bankName: 'Velora Demo Bank' };
@@ -28,21 +28,21 @@ export const DEMO_PERSONAS: DemoPersona[] = [
     firebaseUid: 'fb-demo-asha',
     email: 'asha.nair@velora.demo',
     displayName: 'Asha Nair',
-    memberships: [{ membershipId: 'mem_asha_velora', ...VELORA, role: 'ANALYST' }],
+    memberships: [{ membershipId: 'mem_asha_velora', ...VELORA, roles: ['ANALYST'] }],
   },
   {
     userId: 'usr_vikram',
     firebaseUid: 'fb-demo-vikram',
     email: 'vikram.menon@velora.demo',
     displayName: 'Vikram Menon',
-    memberships: [{ membershipId: 'mem_vikram_velora', ...VELORA, role: 'APPROVER' }],
+    memberships: [{ membershipId: 'mem_vikram_velora', ...VELORA, roles: ['APPROVER'] }],
   },
   {
     userId: 'usr_meera',
     firebaseUid: 'fb-demo-meera',
     email: 'meera.krishnan@velora.demo',
     displayName: 'Meera Krishnan',
-    memberships: [{ membershipId: 'mem_meera_velora', ...VELORA, role: 'AUDITOR' }],
+    memberships: [{ membershipId: 'mem_meera_velora', ...VELORA, roles: ['AUDITOR'] }],
   },
   {
     userId: 'usr_priya',
@@ -50,7 +50,7 @@ export const DEMO_PERSONAS: DemoPersona[] = [
     email: 'priya.subramani@northstar.demo',
     displayName: 'Priya Subramani',
     memberships: [
-      { membershipId: 'mem_priya_northstar', tenantId: 'tenant-northstar-demo', bankName: 'Northstar Demo Bank', role: 'ANALYST' },
+      { membershipId: 'mem_priya_northstar', tenantId: 'tenant-northstar-demo', bankName: 'Northstar Demo Bank', roles: ['ANALYST'] },
     ],
   },
   {
@@ -58,24 +58,24 @@ export const DEMO_PERSONAS: DemoPersona[] = [
     firebaseUid: 'fb-demo-devon',
     email: 'devon.rao@orbis.demo',
     displayName: 'Devon Rao',
-    memberships: [{ membershipId: 'mem_devon_orbis', tenantId: 'tenant-orbis-demo', bankName: 'Orbis Demo Bank', role: 'ANALYST' }],
+    memberships: [{ membershipId: 'mem_devon_orbis', tenantId: 'tenant-orbis-demo', bankName: 'Orbis Demo Bank', roles: ['ANALYST'] }],
   },
   {
     userId: 'usr_jco',
     firebaseUid: 'fb-demo-jco',
     email: 'oversight@jco.demo',
     displayName: 'Joint Cyber Oversight',
-    memberships: [{ membershipId: 'mem_jco_velora', ...VELORA, role: 'LAWFUL_OVERSIGHT' }],
+    memberships: [{ membershipId: 'mem_jco_velora', ...VELORA, roles: ['LAWFUL_OVERSIGHT'] }],
   },
   {
-    // One human, two memberships in the same bank: proves 4-eyes compares the canonical userId.
+    // One human holding two roles in ONE membership (ADR 0002: unique per tenant and user). Proves
+    // that 4-eyes compares the canonical userId across roles and sessions.
     userId: 'usr_ravi',
     firebaseUid: 'fb-demo-ravi',
     email: 'ravi.iyer@velora.demo',
     displayName: 'Ravi Iyer',
     memberships: [
-      { membershipId: 'mem_ravi_analyst', ...VELORA, role: 'ANALYST' },
-      { membershipId: 'mem_ravi_approver', ...VELORA, role: 'APPROVER' },
+      { membershipId: 'mem_ravi_velora', ...VELORA, roles: ['ANALYST', 'APPROVER'] },
     ],
   },
 ];
@@ -101,7 +101,7 @@ export async function seedIdentityStore(store: IdentityStore, now = new Date()):
         organizationId: `org_${m.tenantId}`,
         tenantId: m.tenantId,
         bankName: m.bankName,
-        roles: [m.role],
+        roles: [...m.roles],
         status: 'ACTIVE',
         createdAt,
       });
@@ -124,7 +124,7 @@ export function demoPersonaDirectory() {
   return DEMO_PERSONAS.map((p) => ({
     actorId: p.userId,
     displayName: p.displayName,
-    role: p.memberships[0].role,
+    role: p.memberships[0].roles[0],
     tenantId: p.memberships[0].tenantId,
     bankName: p.memberships[0].bankName,
     email: p.email,

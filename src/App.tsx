@@ -337,10 +337,10 @@ export default function App() {
   };
 
   // A user with several memberships asks the server to switch; the server validates ownership.
-  const handleSelectMembership = async (membershipId: string) => {
+  const handleSelectMembership = async (membershipId: string, role?: ActorContext['role']) => {
     closeHeaderMenus();
     try {
-      const summary = await vyzeApi.selectMembership(membershipId);
+      const summary = await vyzeApi.selectMembership(membershipId, role);
       setSessionSummary(summary);
       setSelectedCaseId(null);
       setExternalFocusCaseId(null);
@@ -1050,10 +1050,10 @@ export default function App() {
                       </div>
                       {sessionSummary.memberships.map((m) => (
                         <button
-                          key={m.membershipId}
+                          key={`${m.membershipId}:${m.role}`}
                           type="button"
-                          data-testid={`membership-${m.membershipId}`}
-                          onClick={() => void handleSelectMembership(m.membershipId)}
+                          data-testid={`membership-${m.membershipId}-${m.role}`}
+                          onClick={() => void handleSelectMembership(m.membershipId, m.role)}
                           className={`w-full text-left px-3 py-2 text-xs hover:bg-[#F4F7FC] flex items-center justify-between gap-2 ${
                             m.active ? 'bg-[#EFF5FF] text-[#1769E0] font-semibold' : 'text-[#102B50]'
                           }`}

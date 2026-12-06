@@ -43,8 +43,8 @@ test('Approval, execution request and audit are attributed to canonical userIds'
     const p = proposed.body.proposal;
     assert.equal(p.proposerId, 'usr_asha');
 
-    // Ravi signs in on his APPROVER membership; the approval names usr_ravi, not the membership.
-    const ravi = await stack.signIn('usr_ravi', { membershipId: 'mem_ravi_approver' });
+    // Ravi signs in acting as APPROVER; the approval names usr_ravi, not the membership or role.
+    const ravi = await stack.signIn('usr_ravi', { role: 'APPROVER' });
     const approved = await stack.json<{ proposal: Proposal }>('POST', `/api/actions/${p.id}/approve`, {
       jar: ravi,
       body: { expectedRevision: p.revision },
@@ -72,11 +72,11 @@ test('Approval, execution request and audit are attributed to canonical userIds'
   }
 });
 
-test('4-eyes holds across memberships and sessions of one human, in both directions', async () => {
+test('4-eyes holds across roles and sessions of one human, in both directions', async () => {
   const stack = await createTestStack();
   try {
-    // Ravi proposes on his APPROVER membership...
-    const raviApprover = await stack.signIn('usr_ravi', { membershipId: 'mem_ravi_approver' });
+    // Ravi proposes while acting as APPROVER...
+    const raviApprover = await stack.signIn('usr_ravi', { role: 'APPROVER' });
     const caseId = (await stack.json<Snap>('GET', '/api/snapshot', { jar: raviApprover })).body.cases[0].id;
     const proposed = await stack.json<{ proposal: Proposal }>('POST', '/api/actions/propose', {
       jar: raviApprover,
@@ -85,8 +85,8 @@ test('4-eyes holds across memberships and sessions of one human, in both directi
     assert.equal(proposed.status, 201);
     assert.equal(proposed.body.proposal.proposerId, 'usr_ravi');
 
-    // ...and cannot approve it from a second, independent session on the same membership.
-    const secondSession = await stack.signIn('usr_ravi', { membershipId: 'mem_ravi_approver' });
+    // ...and cannot approve it from a second, independent session in the same role.
+    const secondSession = await stack.signIn('usr_ravi', { role: 'APPROVER' });
     assert.notEqual(secondSession.sessionId, raviApprover.sessionId);
     const self = await stack.json<{ error: string }>('POST', `/api/actions/${proposed.body.proposal.id}/approve`, {
       jar: secondSession,
