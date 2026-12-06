@@ -14,7 +14,7 @@ import { DashboardCharts } from './DashboardCharts';
 import { AlertQueuePage } from './AlertQueuePage';
 import { TransactionExplorerPage } from './TransactionExplorerPage';
 import { LiveTransactionFeed, type FeedEventItem } from './LiveTransactionFeed';
-import { MultiBankMap } from './MultiBankMap';
+import { IndiaImageMap } from './IndiaImageMap';
 import {
   buildSortedTriggeredAlerts,
   TransactionIntelligencePanel,
@@ -438,13 +438,13 @@ export function ObserveSurface({
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,68fr)_minmax(340px,32fr)] lg:grid-rows-[minmax(0,1fr)] gap-3 items-stretch xl:flex-1 xl:min-h-0">
         {/* MAIN 3D GEOSPATIAL RISK MAP (~68% WIDTH ON DESKTOP) */}
         <div className="min-w-0 min-h-[390px] lg:min-h-0 h-full">
-          <MultiBankMap
+          <IndiaImageMap
             snapshot={snapshot}
             selectedHotspotId={selectedHotspotId}
-            selectedCaseId={priorityCase?.id ?? null}
             bankScope={bankScope}
             onSelectBankScope={onSelectBankScope}
             onSelectHotspot={handleSelectHotspot}
+            onOpenCase={onOpenCase}
           />
         </div>
 
