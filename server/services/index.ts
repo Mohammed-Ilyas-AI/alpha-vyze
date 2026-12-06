@@ -72,6 +72,13 @@ export interface CreateServicesOptions {
   oversight?: OversightAuditOptions;
   /** Quota counter store. Default: the database's own (memory: in-process). */
   quotaStore?: QuotaStore;
+  /**
+   * Initialise an EMPTY workspace (policies, institutions, initial scenario). Default true
+   * (memory adapter, tests). The server in PERSISTENCE=mongo passes false: initialisation is the
+   * explicit `npm run db -- seed workspace` command, and an uninitialised database is refused.
+   * A persisted workspace is never reloaded either way.
+   */
+  bootstrapWorkspace?: boolean;
 }
 
 export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
@@ -108,6 +115,11 @@ export function createServices(opts: CreateServicesOptions = {}): VyzeServices {
   // keep everything as stored and let the dispatcher sweep resume pending outbox work.
   const ready = withSystemContext('bootstrap', async () => {
     const ws = await db.repos.workspace.get();
+    if (ws.scenarioRunCounter === 0 && opts.bootstrapWorkspace === false) {
+      throw new Error(
+        'The database has no initialised workspace. Run `npm run db -- seed workspace` with the migration user first.'
+      );
+    }
     if (ws.scenarioRunCounter === 0) {
       await uow.run(async () => {
         const createdAt = new Date().toISOString();

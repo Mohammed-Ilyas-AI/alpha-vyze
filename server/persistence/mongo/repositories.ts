@@ -60,7 +60,8 @@ import { closeConnection, openConnection, type MongoConnectionOptions } from './
 import { buildModels, type CollectionName, type EnvelopeModel, type VyzeModels } from './schemas.ts';
 import { nextDetached, nextInTransaction, resetDetached } from './system/counters.ts';
 import { mongoHealth, type MongoHealth } from './system/health.ts';
-import { ensureCollectionsAndIndexes, type IndexReport } from './system/indexes.ts';
+import { ensureCollectionsAndIndexes, validateIndexes, type IndexReport } from './system/indexes.ts';
+import { migrationStatus } from './system/migrations.ts';
 import { locateTenant } from './system/locate.ts';
 import { MongoTx, MongoUnitOfWork } from './unitOfWork.ts';
 
@@ -339,11 +340,21 @@ export type MongoDatabase = Database & {
   indexReport: IndexReport[];
   dbName: string;
   health(): Promise<MongoHealth>;
+  /** Read-only: migrations applied and indexes in sync with the schema. */
+  schemaCheck(): Promise<{ current: boolean; pending: string[]; indexDrift: string[] }>;
 };
 
 export interface MongoDatabaseOptions extends MongoConnectionOptions {
-  /** Create collections and indexes at open (default true; production uses a migration user). */
+  /**
+   * Create collections and synchronise indexes at open (default true: tests and throwaway
+   * databases). The server passes false: DDL belongs to the migration user (npm run db -- migrate).
+   */
   ensureIndexes?: boolean;
+  /**
+   * Phase 5: readiness also requires every migration applied and no index drift (read-only
+   * checks the application user may run). The server passes true.
+   */
+  requireMigrations?: boolean;
 }
 
 export async function createMongoDatabase(opts: MongoDatabaseOptions): Promise<MongoDatabase> {
@@ -599,6 +610,19 @@ export async function createMongoDatabase(opts: MongoDatabaseOptions): Promise<M
 
   const knownTenants = () => [...DEMO_TENANTS];
   const uow = new MongoUnitOfWork(conn, knownTenants);
+  const schemaCheck = async () => {
+    try {
+      const status = await migrationStatus(conn);
+      const drift = await validateIndexes(models.all);
+      const pending = [...status.pending, ...status.checksumMismatch.map((id) => `${id} (checksum mismatch)`)];
+      const indexDrift = drift.map((d) =>
+        d.missingCollection ? `${d.collection}: missing` : `${d.collection}: create ${d.toCreate.length}, drop ${d.toDrop.length}`
+      );
+      return { current: pending.length === 0 && indexDrift.length === 0, pending, indexDrift };
+    } catch (err) {
+      return { current: false, pending: [], indexDrift: [`schema check failed: ${err instanceof Error ? err.message : String(err)}`] };
+    }
+  };
   return {
     kind: 'mongo',
     conn,
@@ -613,12 +637,19 @@ export async function createMongoDatabase(opts: MongoDatabaseOptions): Promise<M
     health: () => mongoHealth(conn),
     async readiness() {
       const h = await mongoHealth(conn);
+      const up = h.state === 'connected' && h.ping && h.replicaSet;
+      let schema: { current: boolean; pending: string[]; indexDrift: string[] } | undefined;
+      if (opts.requireMigrations) {
+        schema = up ? await schemaCheck() : { current: false, pending: [], indexDrift: ['database unavailable'] };
+      }
       return {
-        ready: h.state === 'connected' && h.ping && h.replicaSet,
+        ready: up && (schema ? schema.current : true),
         persistence: 'mongo' as const,
         mongo: { state: h.state, ping: h.ping, pingMs: h.pingMs, replicaSet: h.replicaSet },
+        ...(schema ? { schema } : {}),
       };
     },
+    schemaCheck,
     async close() {
       await closeConnection(conn);
     },

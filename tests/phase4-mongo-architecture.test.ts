@@ -38,7 +38,12 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 test('no raw MongoDB access outside server/persistence/mongo/system/', () => {
-  const files = [...sourceFiles(path.join(ROOT, 'server')), ...sourceFiles(path.join(ROOT, 'src')), path.join(ROOT, 'server.ts')];
+  const files = [
+    ...sourceFiles(path.join(ROOT, 'server')),
+    ...sourceFiles(path.join(ROOT, 'src')),
+    ...sourceFiles(path.join(ROOT, 'scripts')),
+    path.join(ROOT, 'server.ts'),
+  ];
   assert.ok(files.length > 30, 'scanned the source tree');
   const violations: string[] = [];
   for (const file of files) {

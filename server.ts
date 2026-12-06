@@ -17,6 +17,8 @@
  * Persistence (ADR 0001):
  *   PERSISTENCE=memory (default) — in-process store; data is lost on restart.
  *   PERSISTENCE=mongo — MongoDB (Atlas or a local replica set; transactions need a replica set).
+ *     The server connects as the APPLICATION user, runs no DDL and seeds nothing; it refuses to
+ *     start until `npm run db -- migrate` (and, for a new database, `seed workspace`) have run.
  *     MONGODB_URI is required, MONGODB_DB defaults to alpha_vyze_dev. Workspace data, audit
  *     chains, outbox, identity, sessions and quotas persist across restarts. Not yet the
  *     default: Phase 5 cut-over needs a separate review.
@@ -85,10 +87,23 @@ async function startServer() {
   if (persistence === 'mongo') {
     const uri = process.env.MONGODB_URI;
     if (!uri) throw new Error('PERSISTENCE=mongo requires MONGODB_URI.');
-    const mongo = await createMongoDatabase({ uri, dbName: process.env.MONGODB_DB || 'alpha_vyze_dev' });
+    // Phase 5: the application user performs no DDL and seeds nothing. Collections, indexes and
+    // first-run data come from the migration user (`npm run db -- migrate`, `seed ...`).
+    const mongo = await createMongoDatabase({
+      uri,
+      dbName: process.env.MONGODB_DB || 'alpha_vyze_dev',
+      ensureIndexes: false,
+      requireMigrations: true,
+    });
     const ready = await mongo.readiness();
-    if (!ready.ready) throw new Error(`MongoDB is not ready (${JSON.stringify(ready.mongo)}). A replica set is required.`);
-    console.log(`[persistence] MongoDB ${redactUri(uri)} db=${mongo.dbName} (${mongo.indexReport.length} collections indexed).`);
+    if (!ready.ready) {
+      await mongo.close();
+      throw new Error(
+        `MongoDB is not ready: ${JSON.stringify({ mongo: ready.mongo, schema: ready.schema })}. ` +
+          'A replica set is required, and `npm run db -- migrate` must have been run with the migration user.'
+      );
+    }
+    console.log(`[persistence] MongoDB ${redactUri(uri)} db=${mongo.dbName} (schema current, indexes validated).`);
     database = mongo;
     identityStore = new MongoIdentityStore(mongo);
   } else if (persistence === 'memory') {
@@ -97,7 +112,9 @@ async function startServer() {
   } else {
     throw new Error(`Unknown PERSISTENCE "${persistence}" (expected memory or mongo).`);
   }
-  if (identity.mode === 'emulator') {
+  if (identity.mode === 'emulator' && persistence === 'memory') {
+    // In-memory development only. With PERSISTENCE=mongo, identities are provisioned explicitly
+    // (`npm run db -- seed demo` or `seed user` / `seed membership`) and never re-seeded at boot.
     await seedIdentityStore(identityStore);
   }
   const sessions = new SessionService(identityStore, verifier);
@@ -106,6 +123,9 @@ async function startServer() {
     objects: new LocalFsObjectStorage(path.resolve(process.cwd(), '.data', 'objects')),
     bootstrapActor: SYSTEM_ACTOR,
     database,
+    // Mongo: an uninitialised database is refused (`npm run db -- seed workspace`), never filled
+    // automatically; a persisted workspace is never reloaded.
+    bootstrapWorkspace: persistence !== 'mongo',
   });
   await services.ready;
 

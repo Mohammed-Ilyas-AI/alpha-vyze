@@ -39,3 +39,33 @@ export async function describeIndexes(models: EnvelopeModel[]) {
   }
   return out;
 }
+
+export interface IndexDrift {
+  collection: string;
+  missingCollection?: boolean;
+  toCreate: string[];
+  toDrop: string[];
+}
+
+/**
+ * Read-only index validation (Phase 5): compares every collection's live indexes with the schema
+ * without changing anything, so the application user (no DDL rights) can verify the database the
+ * migration user prepared. An empty result means the schema and the database agree.
+ */
+export async function validateIndexes(models: EnvelopeModel[]): Promise<IndexDrift[]> {
+  const drift: IndexDrift[] = [];
+  for (const model of models) {
+    const collection = model.collection.collectionName;
+    try {
+      const diff = await model.diffIndexes();
+      const toCreate = diff.toCreate.map((spec) => JSON.stringify(spec));
+      const toDrop = diff.toDrop.map(String);
+      if (toCreate.length || toDrop.length) drift.push({ collection, toCreate, toDrop });
+    } catch (err) {
+      const code = (err as { code?: number; codeName?: string }).codeName ?? (err as { code?: number }).code;
+      if (code === 'NamespaceNotFound' || code === 26) drift.push({ collection, missingCollection: true, toCreate: [], toDrop: [] });
+      else throw err;
+    }
+  }
+  return drift;
+}

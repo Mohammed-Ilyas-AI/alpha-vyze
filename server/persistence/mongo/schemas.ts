@@ -209,6 +209,21 @@ export const RAW_COLLECTIONS = {
     indexes: [[{ tenantId: 1, quota: 1, windowStart: 1 }, { unique: true }]],
     ttl: { field: 'expiresAt', expireAfterSeconds: 0 },
   },
+  organizations: {
+    // Phase 5: the customer organisation that owns one or more institutions (bank tenants).
+    // Created only by the explicit seed command (scripts/db.ts seed organization).
+    name: 'organizations',
+    scope: 'platform',
+    envelope: false,
+    fields: {
+      organizationId: { type: String, required: true, match: /^org_[a-z0-9-]{2,80}$/ },
+      name: { type: String, required: true },
+      tenantIds: { type: [{ type: String, match: TENANT_ID_PATTERN }], default: [] },
+      status: { type: String, required: true, enum: ['ACTIVE', 'SUSPENDED'] },
+      createdAt: isoField(true),
+    },
+    indexes: [[{ organizationId: 1 }, { unique: true }], [{ tenantIds: 1 }]],
+  },
   users: {
     name: 'users',
     scope: 'platform',

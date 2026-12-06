@@ -25,4 +25,6 @@ export interface DatabaseReadiness {
   ready: boolean;
   persistence: 'memory' | 'mongo';
   mongo?: { state: string; ping: boolean; pingMs: number | null; replicaSet: boolean };
+  /** Phase 5 (servers opened with requireMigrations): migrations applied and indexes in sync. */
+  schema?: { current: boolean; pending: string[]; indexDrift: string[] };
 }
